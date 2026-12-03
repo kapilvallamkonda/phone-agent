@@ -37,6 +37,7 @@ from twilio.request_validator import RequestValidator
 from . import analytics, brand, languages, web_analytics
 from .agent import PhoneAgent
 from .google_auth import router as google_router
+from .legal import router as legal_router
 from .manage import router as manage_router
 from .numbers import TwilioNumbers
 from .onboarding import router as onboarding_router
@@ -175,6 +176,7 @@ if web_analytics.posthog_client():
 app.include_router(manage_router)  # /manage: business staff edit catalogs and settings
 app.include_router(onboarding_router)  # self-serve: create a business, read a menu, go live, team ...
 app.include_router(google_router)  # /auth/google: sign in with Google
+app.include_router(legal_router)  # /legal: terms businesses accept (two stages)
 
 
 ICONS = Path(__file__).parent / "static" / "icons"

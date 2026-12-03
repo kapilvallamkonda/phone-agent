@@ -1,6 +1,6 @@
 # High-Level Design: Ringcart (Phone Agent) for Businesses
 
-Status: demo, hosted on Fly.io since 2026-11-18; no phone order saved yet. Last updated: 2026-12-02 (AI disclosure in every greeting; live at ringcart.ai; Hindi, Tamil, Kannada; greeting asks the language; side talk; background-noise settings; Indian English voice by default; event & wedding supplies template, guides, custom requests, Shopify).
+Status: demo, hosted on Fly.io since 2026-11-18; no phone order saved yet. Last updated: 2026-12-02 (terms accepted in two stages; AI disclosure in every greeting; live at ringcart.ai; Hindi, Tamil, Kannada; greeting asks the language; side talk; background-noise settings; Indian English voice by default; event & wedding supplies template, guides, custom requests, Shopify).
 
 ## 1. Goal
 
@@ -855,6 +855,29 @@ all-party-consent recording states (California's CIPA suits against AI ordering 
 make an up-front notice the cheapest protection. Legal research on the Terms of Service
 (clickwrap at sign-up, DPA, SMS opt-out, retention, Stripe Connect) is in "Open issues".
 
+## 16e. Terms acceptance (two stages)
+
+Businesses accept terms twice (`legal.py`; wording is a draft pending legal review, marked
+as such on the pages and next to each checkbox):
+
+1. **Account:** the Terms of Service (including data processing, acceptable use, AI and
+   no-emergency sections, and the subprocessor list) and the Privacy Policy. The sign-in
+   card has an unticked checkbox with links; "Continue with Google" stays disabled until
+   it's ticked and then carries the version (`/auth/google?accept=<version>`, kept in the
+   signed state cookie and recorded after sign-in). Accounts that haven't accepted the
+   current version (older accounts, invited teammates, or after `TERMS_VERSION` changes)
+   see a "Before you continue" screen. Creating a business requires it (403 otherwise).
+2. **Go-live, per business:** before "Get my phone number" buys or requests a number, the
+   owner reads a summary of the go-live terms (catalog accuracy and allergens, the AI and
+   transcription notice, not for 911, number ownership and porting, order-only texts and
+   carrier registration, permitted businesses, fees), gives the business's legal name,
+   type, address and EIN (optional for sole proprietors; carriers need it for A2P 10DLC),
+   and ticks a box. Asked once per business per `GO_LIVE_VERSION`. The operator is exempt.
+
+Every acceptance is a new, never-updated row in `acceptances`: user, business (stage 2),
+document, version, time, IP, browser, and the identity given (stage 2). Bumping a version
+asks everyone again. Public pages: `/legal/terms`, `/legal/privacy`, `/legal/go-live`.
+
 ## 17. Analytics
 
 Three layers (`phone_agent/analytics.py`, `web_analytics.py`):
@@ -965,11 +988,11 @@ review's quotes are short phrases. Analytics queries are scoped by `business_id`
   machine; Postgres needs a per-business counter or a unique constraint with retry.
 - Transcripts are kept forever and include names and phone numbers; add a retention
   period (delete after N days) before real customers call.
-- Legal groundwork before businesses sign up (research 2026-12-02, needs a lawyer):
-  Terms of Service, DPA, sub-processor list, AUP, privacy policy and SMS terms; a clickwrap
-  checkbox at sign-up with acceptance records (today's "signing in creates your account"
-  is sign-in-wrap); SMS consent asked on the call, "Reply STOP" and A2P 10DLC; account and
-  caller-data deletion; Stripe Connect instead of one Ringcart Stripe account; a 911 rule.
+- Legal groundwork before businesses sign up (research 2026-12-02): a lawyer to review the
+  draft terms (16e), add SMS terms and a fuller DPA, and set up the `legal@ringcart.ai`
+  mailbox the pages name; SMS consent asked on the call, "Reply STOP" and A2P 10DLC
+  registration (16e now collects the identity it needs); account and caller-data deletion
+  and an export; Stripe Connect instead of one Ringcart Stripe account; a 911 prompt rule.
 - The first live order that wasn't saved (call `CA277d47…`, before transcripts) is still
   unexplained; the next failed call will have a transcript to check.
 - Multi-business support (section 12): finish phase 1 with Postgres, then the
@@ -1045,3 +1068,4 @@ review's quotes are short phrases. Analytics queries are scoped by `business_id`
 | 2026-11-24 | Domain move support: `PUBLIC_BASE_URL_ALIASES` keeps old addresses working (Twilio signatures, ConversationRelay on the same address) and redirects browsers to `PUBLIC_BASE_URL`. |
 | 2026-12-02 | Moved to `https://ringcart.ai`: Fly certificates, DNS, `PUBLIC_BASE_URL`, both Twilio numbers; fly.dev and www kept as aliases. |
 | 2026-12-02 | Greeting always says the agent is AI and the call is transcribed (16d); business greetings can't remove it; agent admits being AI when asked. |
+| 2026-12-02 | Terms accepted in two stages (16e): Terms of Service and Privacy Policy at sign-up (checkbox, recorded; needed to create a business), go-live terms and legal identity per business before a number; `acceptances` table; draft pages at `/legal`. |

@@ -273,6 +273,24 @@ class Store:
                 decided_at REAL
             )"""
         )
+        # Terms accepted (legal.py): stage 1 per user ("terms", business_id NULL), stage 2 per
+        # business ("go-live", with the legal identity given in details). Never updated or
+        # deleted: each acceptance, including re-acceptance of a new version, is a new row.
+        c.execute(
+            """CREATE TABLE IF NOT EXISTS acceptances (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                user_id INTEGER REFERENCES users(id),
+                business_id INTEGER REFERENCES businesses(id),
+                document TEXT NOT NULL,
+                version TEXT NOT NULL,
+                accepted_at REAL NOT NULL,
+                ip TEXT,
+                user_agent TEXT,
+                details TEXT
+            )"""
+        )
+        c.execute("CREATE INDEX IF NOT EXISTS acceptances_user ON acceptances(user_id, document)")
+        c.execute("CREATE INDEX IF NOT EXISTS acceptances_business ON acceptances(business_id, document)")
         # Counters for limits: scope is "global", "user:<id>" or "business:<id>".
         c.execute(
             """CREATE TABLE IF NOT EXISTS usage (
@@ -890,6 +908,50 @@ class Store:
         assert sql.lstrip().upper().startswith(("SELECT", "WITH")), "read() is for SELECT queries"
         with self._lock:
             return self._conn.execute(sql, args).fetchall()
+
+    # ---- terms acceptances ------------------------------------------------------------------
+
+    def add_acceptance(self, user_id: int | None, document: str, version: str, ip: str | None,
+                       user_agent: str | None, business_id: int | None = None,
+                       details: dict | None = None) -> int:
+        with self._lock:
+            cur = self._conn.execute(
+                "INSERT INTO acceptances (user_id, business_id, document, version, accepted_at, ip,"
+                " user_agent, details) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                (user_id, business_id, document, version, time.time(), ip, (user_agent or "")[:300],
+                 json.dumps(details) if details else None))
+            self._conn.commit()
+            return int(cur.lastrowid)
+
+    def has_accepted(self, document: str, version: str, user_id: int | None = None,
+                     business_id: int | None = None) -> bool:
+        """Stage 1 is asked of a user (business_id None), stage 2 of a business."""
+        sql = "SELECT 1 FROM acceptances WHERE document = ? AND version = ?"
+        args: list = [document, version]
+        if business_id is not None:
+            sql += " AND business_id = ?"; args.append(business_id)
+        else:
+            sql += " AND user_id = ? AND business_id IS NULL"; args.append(user_id)
+        with self._lock:
+            return self._conn.execute(sql + " LIMIT 1", args).fetchone() is not None
+
+    def acceptances(self, business_id: int | None = None, user_id: int | None = None) -> list[dict]:
+        """Newest first: a business's (stage 2) or a user's own (stage 1) acceptances."""
+        if business_id is not None:
+            where, args = "a.business_id = ?", (business_id,)
+        else:
+            where, args = "a.user_id = ? AND a.business_id IS NULL", (user_id,)
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT a.id, a.user_id, u.email, a.business_id, a.document, a.version, a.accepted_at, a.ip,"
+                " a.user_agent, a.details FROM acceptances a LEFT JOIN users u ON u.id = a.user_id"
+                f" WHERE {where} ORDER BY a.id DESC", args).fetchall()
+        keys = ("id", "user_id", "email", "business_id", "document", "version", "accepted_at", "ip",
+                "user_agent", "details")
+        out = [dict(zip(keys, r)) for r in rows]
+        for a in out:
+            a["details"] = json.loads(a["details"]) if a["details"] else None
+        return out
 
     # ---- go-live requests and usage limits ------------------------------------------------
 

@@ -229,6 +229,9 @@ def test_brand_name_is_one_setting(app, monkeypatch):
         r = c.get(path)
         assert "{{BRAND}}" not in r.text and "Ringcart" not in r.text
         assert '<meta name="application-name" content="Acme &amp; Co">' in r.text
+    for doc in ("terms", "privacy", "go-live"):  # legal.py
+        page = c.get(f"/legal/{doc}").text
+        assert "Ringcart" not in page and "BRAND" not in page and "Acme &amp; Co" in page
     assert "Up to 20 calls at once" in c.get("/").text  # MAX_CALLS_PER_BUSINESS, filled in
 
 

@@ -36,7 +36,8 @@ from .catalog import CatalogError, parse_catalog
 from .catalog_check import check_catalog
 from . import analytics, menu_link
 from .catalog_import import ImportError_, Progress, merge_items, read_catalog
-from .manage import Who, _business, _capture, _check_write, _editor_state, _json, _who
+from . import legal
+from .manage import Who, _business, _capture, _check_write, _client_ip, _editor_state, _json, _who, require_terms
 from .numbers import NumberError
 from .schedule import default_timezone, valid_timezone
 from .templates import TEMPLATES, get_template
@@ -83,6 +84,7 @@ def _slug(store, name: str) -> str:
 async def create_business(request: Request) -> dict:
     who = _who(request)
     _check_write(request)
+    require_terms(request, who)  # stage 1 (legal.py)
     data = await _json(request)
     name = str(data.get("name", "")).strip()
     if not 1 <= len(name) <= 80:
@@ -388,6 +390,35 @@ def _buy(request: Request, row, area_code: str | None, user_id: int | None) -> d
     return {"status": "live", "phone_number": bought.phone_number}
 
 
+_EIN = re.compile(r"\d{2}-?\d{7}")
+
+
+def _accept_go_live(request: Request, who: Who, business_id: int, data: dict) -> None:
+    """Stage 2 (legal.py): the owner accepts the go-live terms for this business and gives
+    its legal identity (which carriers need to register it for texting), before a number is
+    bought or requested. Asked once per version; the operator doesn't need to."""
+    require_terms(request, who)
+    store = request.app.state.store
+    if who.operator or store.has_accepted("go-live", legal.GO_LIVE_VERSION, business_id=business_id):
+        return
+    if data.get("accept_go_live") != legal.GO_LIVE_VERSION:
+        raise HTTPException(status_code=400, detail="accept the go-live terms first")
+    identity = {k: str(data.get(k) or "").strip() for k in ("legal_name", "business_type", "address", "ein")}
+    if not 2 <= len(identity["legal_name"]) <= 120:
+        raise HTTPException(status_code=400, detail="enter your business's legal name")
+    if identity["business_type"] not in legal.BUSINESS_TYPES:
+        raise HTTPException(status_code=400, detail="choose your type of business")
+    if not 5 <= len(identity["address"]) <= 200:
+        raise HTTPException(status_code=400, detail="enter your business address")
+    if identity["business_type"] != "sole_proprietor" and not _EIN.fullmatch(identity["ein"]):
+        raise HTTPException(status_code=400, detail="enter your EIN, like 12-3456789")
+    if identity["ein"] and not _EIN.fullmatch(identity["ein"]):
+        raise HTTPException(status_code=400, detail="that EIN doesn't look right; it's 9 digits, like 12-3456789")
+    store.add_acceptance(who.user["id"], "go-live", legal.GO_LIVE_VERSION, _client_ip(request),
+                         request.headers.get("user-agent"), business_id=business_id, details=identity)
+    store.track("go_live_terms_accepted", business_id, user_id=who.user["id"], version=legal.GO_LIVE_VERSION)
+
+
 def _business_name(request: Request, row) -> str:
     return request.app.state.store.business_name(row.id) or row.slug
 
@@ -413,6 +444,7 @@ async def go_live(request: Request, business_id: int) -> dict:
         raise HTTPException(status_code=400, detail="area code should be 3 digits, like 913")
     if store.go_live_requests("pending", row.id):
         return {"status": "pending"}
+    _accept_go_live(request, who, row.id, data)
     caps = limits()
     within = who.operator or (
         store.live_business_count(who.user["id"]) < caps["free_numbers_per_account"]
@@ -460,7 +492,9 @@ async def line(request: Request, business_id: int) -> dict:
     return {"phone_number": row.phone_number, "active": row.active, "published": row.catalog_id is not None,
             "pending": any(r["status"] == "pending" for r in requests_),
             "last_error": next((r["error"] for r in requests_ if r["status"] == "failed"), None),
-            "role": who.role(row.id), "limits": limits()}
+            "role": who.role(row.id), "limits": limits(),
+            "go_live_accepted": who.operator or store.has_accepted("go-live", legal.GO_LIVE_VERSION,
+                                                                   business_id=row.id)}
 
 
 # ---- team -----------------------------------------------------------------------------------

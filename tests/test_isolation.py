@@ -345,3 +345,18 @@ def test_inquiries_are_kept_per_business():
     assert store.set_inquiry_status(b, 1, "closed")
     assert store.inquiries(a)[0]["status"] == "new"
     assert not store.set_inquiry_status(a, 2, "closed")
+
+
+def test_go_live_terms_are_accepted_per_business():
+    """Stage 2 acceptances (legal.py) are kept and looked up by business; a user's stage 1
+    acceptance isn't one of a business's."""
+    store = Store(":memory:")
+    a, b = seed_business(store), seed_business(store, "taco-town", "+15550008888")
+    uid = store.add_user("ana@example.com")
+    store.add_acceptance(uid, "terms", "v1", "1.2.3.4", "ua")
+    store.add_acceptance(uid, "go-live", "v1", "1.2.3.4", "ua", business_id=a, details={"legal_name": "A LLC"})
+    assert store.has_accepted("go-live", "v1", business_id=a)
+    assert not store.has_accepted("go-live", "v1", business_id=b)
+    assert store.acceptances(business_id=b) == []
+    assert [x["document"] for x in store.acceptances(user_id=uid)] == ["terms"]
+    assert store.has_accepted("terms", "v1", user_id=uid) and not store.has_accepted("terms", "v2", user_id=uid)

@@ -166,6 +166,15 @@
   @keyframes pulse { from { opacity: .3; } to { opacity: 1; } }
   .or { display: flex; align-items: center; gap: 10px; color: var(--muted); font-size: 13px; margin: 4px 0 10px; }
   .or::before, .or::after { content: ""; flex: 1; border-top: 1px solid var(--line); }
+  .agree { display: flex; gap: 10px; align-items: flex-start; font-size: 14px; margin: 14px 0; line-height: 1.45; }
+  .agree input { margin-top: 3px; width: 18px; height: 18px; flex: none; }
+  .btn.google[aria-disabled="true"] { opacity: .5; pointer-events: none; }
+  .golive { display: grid; gap: 12px; max-width: 560px; }
+  .golive ul { margin: 6px 0 0; padding-left: 18px; font-size: 14px; }
+  .golive .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  @media (max-width: 560px) { .golive .grid2 { grid-template-columns: 1fr; } }
+  .golive .field { margin-bottom: 0; }
+  .draftnote { font-size: 12px; color: var(--muted); }
   details.pwlogin { margin-top: 16px; } details.pwlogin summary { cursor: pointer; color: var(--muted); font-size: 14px; margin-bottom: 10px; }
   .card.wide { width: min(640px, 100%); }
   .kinds { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; }
@@ -363,8 +372,16 @@
     const err = el("div", { class: "err", role: "alert" }, msg || "");
     const kids = [logo(), el("h2", { style: "margin-top:18px" }, "Sign in"),
       el("p", { class: "sub" }, "Manage your phone agent: orders, calls, what you sell and how it answers.")];
-    if (CONFIG.google) kids.push(el("a", { class: "btn google", href: "/auth/google" }, icon(G_ICON), "Continue with Google"),
-      el("p", { class: "sub", style: "margin-top:12px" }, "New here? Signing in creates your account."));
+    if (CONFIG.google) {
+      // Stage 1 (legal.py): an unticked box on the first screen; Google sign-in carries the
+      // ticked version back so it's recorded with the new account.
+      const go = el("a", { class: "btn google", href: "#", "aria-disabled": "true" }, icon(G_ICON), "Continue with Google");
+      const box = termsBox(on => {
+        go.setAttribute("aria-disabled", on ? "false" : "true");
+        go.href = on ? "/auth/google?accept=" + encodeURIComponent(LEGAL.terms_version) : "#";
+      });
+      kids.push(box, go, el("p", { class: "sub", style: "margin-top:12px" }, "New here? Signing in creates your account."));
+    }
     if (CONFIG.password_login) {
       const email = el("input", { type: "email", id: "email", autocomplete: "username", required: true });
       const pw = el("input", { type: "password", id: "pw", autocomplete: "current-password", required: true });
@@ -380,6 +397,34 @@
     }
     kids.push(err);
     screen(...kids);
+  }
+
+  const LEGAL_DEFAULT = { terms_version: "", go_live_version: "", draft: false, go_live_summary: [], business_types: {},
+                         links: { terms: "/legal/terms", privacy: "/legal/privacy", "go-live": "/legal/go-live" } };
+  let LEGAL = LEGAL_DEFAULT;
+  const doclink = (key, text) => el("a", { href: LEGAL.links[key], target: "_blank", rel: "noopener" }, text);
+  const draftNote = () => LEGAL.draft ? el("p", { class: "draftnote" }, "These terms are a draft pending legal review.") : null;
+
+  function termsBox(onchange) {
+    const cb = el("input", { type: "checkbox", id: "agree-terms", onchange: () => onchange(cb.checked) });
+    return el("label", { class: "agree", for: "agree-terms" }, cb,
+      el("span", {}, `I agree to ${BRAND}'s `, doclink("terms", "Terms of Service"),
+         " (including data processing and acceptable use) and have read the ", doclink("privacy", "Privacy Policy"),
+         ". I'm authorized to accept them for my business."));
+  }
+
+  // Stage 1 for an account that hasn't accepted the current version (an older account, an
+  // invited teammate, or after the terms changed).
+  function showTerms() {
+    const err = el("div", { class: "err", role: "alert" });
+    const btn = el("button", { class: "btn primary", disabled: true, onclick: async () => {
+      btn.disabled = true; err.textContent = "";
+      try { await api("POST", "/accept-terms", { version: S.me.terms.version }); boot(); }
+      catch (x) { err.textContent = x.message; btn.disabled = false; }
+    } }, "Continue");
+    screen(logo(), el("h2", { style: "margin-top:18px" }, "Before you continue"),
+      el("p", { class: "sub" }, `Please review and accept ${BRAND}'s terms to keep using your account.`),
+      termsBox(on => { btn.disabled = !on; }), draftNote(), err, el("div", { class: "row" }, btn));
   }
 
   function showInvite(token) {
@@ -411,11 +456,13 @@
 
   async function boot() {
     try { CONFIG = await api("GET", "/config"); } catch {}
+    LEGAL = CONFIG.legal || LEGAL_DEFAULT;
     const m = location.hash.match(/invite=([\w-]+)/);
     if (m) return showInvite(m[1]);
     try { S.me = await api("GET", "/me"); }
     catch (e) { if (e.status === 401) return showLogin(); return screen(el("p", {}, e.message)); }
     identifyManagedUser();
+    if (S.me.terms && !S.me.terms.accepted) return showTerms();
     if (!S.me.businesses.length) return showCreate(true);
     const saved = Number(store.get("manage.business"));
     S.rid = S.me.businesses.some(r => r.id === saved) ? saved : S.me.businesses[0].id;
@@ -1282,16 +1329,52 @@
     if (S.line.pending) return el("div", { class: "note info" }, "Requested. We'll switch your line on shortly, usually within a day. You'll see the number here.");
     const area = el("input", { type: "text", inputmode: "numeric", maxlength: 3, placeholder: "913", "aria-label": "Area code",
                                style: "width:90px" });
-    const btn = el("button", { class: "btn primary", disabled: !published || null, onclick: async () => {
+    // Stage 2 (legal.py): the go-live terms and the business's legal identity, once per business.
+    const needTerms = !S.line.go_live_accepted;
+    const f = {};
+    const input = (id, label, attrs, help) => {
+      f[id] = el("input", { type: "text", id: "gl-" + id, ...attrs, oninput: update });
+      return el("div", { class: "field" }, el("label", { for: "gl-" + id }, label), f[id], help ? el("span", { class: "help" }, help) : null);
+    };
+    const kind = el("select", { id: "gl-type", onchange: update },
+      el("option", { value: "" }, "Choose…"),
+      ...Object.entries(LEGAL.business_types || {}).map(([v, t]) => el("option", { value: v }, t)));
+    const agree = el("input", { type: "checkbox", id: "agree-golive", onchange: update });
+    const btn = el("button", { class: "btn primary", disabled: true, onclick: async () => {
       btn.disabled = true;
+      const body = { area_code: area.value.trim() };
+      if (needTerms) Object.assign(body, { accept_go_live: LEGAL.go_live_version, business_type: kind.value,
+        legal_name: f.legal_name.value.trim(), address: f.address.value.trim(), ein: f.ein.value.trim() });
       try {
-        const r = await api("POST", `/businesses/${S.rid}/go-live`, { area_code: area.value.trim() });
+        const r = await api("POST", `/businesses/${S.rid}/go-live`, body);
         S.line = null; S.me = await api("GET", "/me");
         toast(r.status === "live" ? `You're live on ${fmtPhone(r.phone_number)}!` : "Requested. We'll switch it on shortly.");
         render();
-      } catch (e) { toast(e.message); btn.disabled = false; }
+      } catch (e) { toast(e.message); update(); }
     } }, "Get my phone number");
-    return el("div", {}, el("div", { class: "row wrap" }, el("label", { class: "sub" }, "Area code (optional) ", area), btn),
+    function update() {
+      if (!needTerms) { btn.disabled = !published; return; }
+      const sole = kind.value === "sole_proprietor";
+      f.ein.placeholder = sole ? "Optional" : "12-3456789";
+      const ok = agree.checked && kind.value && f.legal_name.value.trim().length >= 2 && f.address.value.trim().length >= 5
+        && (sole || /^\d{2}-?\d{7}$/.test(f.ein.value.trim()));
+      btn.disabled = !(published && ok);
+    }
+    const terms = needTerms ? el("div", { class: "golive" },
+      el("div", { class: "note info" }, el("strong", {}, "Before your line goes live"),
+        el("ul", {}, ...(LEGAL.go_live_summary || []).map(t => el("li", {}, t)))),
+      el("div", { class: "grid2" },
+        input("legal_name", "Legal business name", { maxlength: 120, autocomplete: "organization" }, "As registered, e.g. Rosa's Bakery LLC"),
+        el("div", { class: "field" }, el("label", { for: "gl-type" }, "Type of business"), kind)),
+      input("address", "Business address", { maxlength: 200, autocomplete: "street-address" }),
+      input("ein", "EIN (federal tax ID)", { maxlength: 10, inputmode: "numeric", placeholder: "12-3456789" },
+            "Phone carriers need it to register your business for texting. Sole proprietors can leave it blank."),
+      el("label", { class: "agree", for: "agree-golive" }, agree,
+        el("span", {}, "I agree to the ", doclink("go-live", "go-live terms"), " for this business and confirm the details above are accurate.")),
+      draftNote()) : null;
+    update();
+    return el("div", {}, terms, el("div", { class: "row wrap", style: needTerms ? "margin-top:12px" : null },
+        el("label", { class: "sub" }, "Area code (optional) ", area), btn),
       !published ? el("p", { class: "sub" }, "Publish first.") : null,
       S.line.last_error ? el("p", { class: "err" }, S.line.last_error) : null);
   }

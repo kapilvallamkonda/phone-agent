@@ -239,11 +239,16 @@ async def config() -> dict:
     """What the sign-in page needs (no sign-in required)."""
     from .google_auth import configured
 
-    return {"google": configured(), "password_login": not configured() or bool(os.environ.get("ALLOW_PASSWORD_LOGIN"))}
+    from . import legal
+
+    return {"google": configured(), "password_login": not configured() or bool(os.environ.get("ALLOW_PASSWORD_LOGIN")),
+            "legal": legal.public()}
 
 
 @router.get("/api/manage/me")
 async def me(request: Request) -> dict:
+    from . import legal
+
     who = _who(request)
     store, directory = request.app.state.store, request.app.state.businesses
     businesses = []
@@ -259,7 +264,46 @@ async def me(request: Request) -> dict:
                            "template": r["template"], "status": r["status"]})
     return {"who": who.label, "user_id": (who.user or {}).get("id"),
             "name": (who.user or {}).get("name") or ("Operator" if who.operator else ""),
-            "email": (who.user or {}).get("email"), "operator": who.operator, "businesses": businesses}
+            "email": (who.user or {}).get("email"), "operator": who.operator, "businesses": businesses,
+            "terms": {"version": legal.TERMS_VERSION, "accepted": terms_accepted(request, who)}}
+
+
+def terms_accepted(request: Request, who: "Who") -> bool:
+    """Stage 1 (legal.py): this user accepted the current Terms of Service. The operator
+    doesn't need to."""
+    from . import legal
+
+    if who.operator or not who.user:
+        return True
+    return request.app.state.store.has_accepted("terms", legal.TERMS_VERSION, user_id=who.user["id"])
+
+
+def require_terms(request: Request, who: "Who") -> None:
+    if not terms_accepted(request, who):
+        raise HTTPException(status_code=403, detail="accept the Terms of Service first")
+
+
+def record_terms(request: Request, user_id: int) -> None:
+    from . import legal
+
+    request.app.state.store.add_acceptance(user_id, "terms", legal.TERMS_VERSION, _client_ip(request),
+                                           request.headers.get("user-agent"))
+
+
+@router.post("/api/manage/accept-terms")
+async def accept_terms(request: Request) -> dict:
+    """Stage 1 from the web app: an existing account, or after the terms changed."""
+    from . import legal
+
+    who = _who(request)
+    _check_write(request)
+    data = await _json(request)
+    if data.get("version") != legal.TERMS_VERSION:
+        raise HTTPException(status_code=409, detail="the terms have changed; reload to see the new version")
+    if who.user and not terms_accepted(request, who):
+        record_terms(request, who.user["id"])
+        request.app.state.store.track("terms_accepted", user_id=who.user["id"], version=legal.TERMS_VERSION)
+    return {"accepted": True}
 
 
 # ---- the editor -----------------------------------------------------------------------------

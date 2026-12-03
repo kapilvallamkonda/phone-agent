@@ -10,7 +10,7 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from phone_agent import manage, server
+from phone_agent import legal, manage, server
 from phone_agent.accounts import Accounts, LoginLimiter
 from phone_agent.catalog_import import merge_items, to_catalog_item
 from phone_agent.numbers import BoughtNumber, NumberError
@@ -51,12 +51,20 @@ def app(tmp_path, monkeypatch):
             delattr(server.app.state, attr)
 
 
-def sign_in(c, store, email="ana@example.com"):
-    """A signed-in browser session for this email (as after Google sign-in)."""
+def sign_in(c, store, email="ana@example.com", accept_terms=True):
+    """A signed-in browser session for this email (as after Google sign-in), having ticked
+    the Terms of Service box (stage 1, legal.py) unless accept_terms is False."""
     user = store.user_by_email(email)
     uid = user["id"] if user else store.add_user(email, email.split("@")[0].title())
+    if accept_terms and not store.has_accepted("terms", legal.TERMS_VERSION, user_id=uid):
+        store.add_acceptance(uid, "terms", legal.TERMS_VERSION, "test", "pytest")
     c.cookies.set(manage.COOKIE, Accounts(store).start_session(uid))
     return uid
+
+
+# What the owner gives when accepting the go-live terms (stage 2).
+GO_LIVE = {"accept_go_live": legal.GO_LIVE_VERSION, "legal_name": "Rosa's Bakery LLC", "business_type": "llc",
+           "address": "1 Main St, Austin, TX 78701", "ein": "12-3456789"}
 
 
 def new_business(c, name="Rosa's Bakery", template="retail"):
@@ -92,11 +100,11 @@ def google_transport(profile, token_status=200):
     return httpx.AsyncClient(transport=httpx.MockTransport(handler))
 
 
-def google_sign_in(c, profile, monkeypatch, token_status=200):
+def google_sign_in(c, profile, monkeypatch, token_status=200, accept=""):
     monkeypatch.setenv("GOOGLE_CLIENT_ID", "cid")
     monkeypatch.setenv("GOOGLE_CLIENT_SECRET", "secret")
     server.app.state.google_http = google_transport(profile, token_status)
-    start = c.get("/auth/google", follow_redirects=False)
+    start = c.get("/auth/google", params={"accept": accept} if accept else None, follow_redirects=False)
     assert start.status_code == 302
     q = parse_qs(urlparse(start.headers["location"]).query)
     assert q["redirect_uri"] == ["https://agent.example/auth/google/callback"]
@@ -124,6 +132,84 @@ def test_google_sign_in_links_a_teammate_added_by_email(app, monkeypatch):
     assert [(b["id"], b["role"]) for b in me["businesses"]] == [(bid, "manager")]
 
 
+def test_terms_ticked_on_the_sign_in_card_are_recorded(app, monkeypatch):
+    """Stage 1 (legal.py): the unticked box on the sign-in card passes the version through
+    Google sign-in; without it the account exists but can't create a business yet."""
+    c, store, *_ = app
+    google_sign_in(c, {"sub": "g-1", "email": "ana@example.com", "email_verified": True}, monkeypatch,
+                   accept=legal.TERMS_VERSION)
+    me = c.get("/api/manage/me").json()
+    assert me["terms"] == {"version": legal.TERMS_VERSION, "accepted": True}
+    [a] = store.acceptances(user_id=me["user_id"])
+    assert (a["document"], a["version"], a["business_id"]) == ("terms", legal.TERMS_VERSION, None)
+    assert a["ip"] and a["user_agent"]
+    assert new_business(c)["id"]
+
+    c.cookies.clear()
+    google_sign_in(c, {"sub": "g-2", "email": "raj@example.com", "email_verified": True}, monkeypatch,
+                   accept="an-old-version")
+    assert c.get("/api/manage/me").json()["terms"]["accepted"] is False
+
+
+def test_terms_must_be_accepted_before_creating_a_business(app):
+    c, store, *_ = app
+    uid = sign_in(c, store, accept_terms=False)
+    assert c.get("/api/manage/me").json()["terms"]["accepted"] is False
+    r = c.post("/api/manage/businesses", json={"name": "Rosa's", "template": "retail"}, headers=W)
+    assert r.status_code == 403 and "Terms" in r.json()["detail"]
+    assert c.post("/api/manage/accept-terms", json={"version": "old"}, headers=W).status_code == 409
+    assert c.post("/api/manage/accept-terms", json={"version": legal.TERMS_VERSION}).status_code == 403  # no X-Manage
+    assert c.post("/api/manage/accept-terms", json={"version": legal.TERMS_VERSION}, headers=W).json() == {"accepted": True}
+    c.post("/api/manage/accept-terms", json={"version": legal.TERMS_VERSION}, headers=W)  # not recorded twice
+    assert len(store.acceptances(user_id=uid)) == 1
+    assert new_business(c)["id"]
+    # A new version asks again.
+    monkeypatch_version = legal.TERMS_VERSION
+    try:
+        legal.TERMS_VERSION = "2027-01-01"
+        assert c.get("/api/manage/me").json()["terms"]["accepted"] is False
+        assert c.post("/api/manage/businesses", json={"name": "B", "template": "retail"}, headers=W).status_code == 403
+    finally:
+        legal.TERMS_VERSION = monkeypatch_version
+
+
+def test_legal_pages_are_public_and_marked_draft(app):
+    c, *_ = app
+    for doc, title in [("terms", "Terms of Service"), ("privacy", "Privacy Policy"), ("go-live", "Go-live terms")]:
+        r = c.get(f"/legal/{doc}")
+        assert r.status_code == 200 and title in r.text and "Draft, pending legal review" in r.text
+    assert "911" in c.get("/legal/go-live").text and "AI assistant" in c.get("/legal/terms").text
+    assert c.get("/legal/nope").status_code == 404 and c.get("/legal").status_code == 200
+
+
+def test_go_live_needs_the_go_live_terms_and_business_identity(app):
+    """Stage 2 (legal.py): accepted per business, with its legal identity, before a number
+    is bought; asked once per version, and one business's acceptance doesn't cover another."""
+    c, store, fake, numbers = app
+    sign_in(c, store)
+    b, other = new_business(c), new_business(c, "Second Shop")
+    fill_and_publish(c, b["id"])
+    fill_and_publish(c, other["id"])
+    url = f"/api/manage/businesses/{b['id']}/go-live"
+    assert c.get(f"/api/manage/businesses/{b['id']}/line").json()["go_live_accepted"] is False
+    r = c.post(url, json={"area_code": "913"}, headers=W)
+    assert r.status_code == 400 and "go-live terms" in r.json()["detail"]
+    assert c.post(url, json={**GO_LIVE, "ein": ""}, headers=W).json()["detail"].startswith("enter your EIN")
+    assert "type of business" in c.post(url, json={**GO_LIVE, "business_type": "x"}, headers=W).json()["detail"]
+    assert "legal name" in c.post(url, json={**GO_LIVE, "legal_name": ""}, headers=W).json()["detail"]
+    assert numbers.bought == [] and store.acceptances(business_id=b["id"]) == []
+    sole = {**GO_LIVE, "business_type": "sole_proprietor", "ein": "", "legal_name": "Rosa Diaz"}
+    assert c.post(url, json=sole, headers=W).json()["status"] == "live"
+    [a] = store.acceptances(business_id=b["id"])
+    assert (a["document"], a["version"], a["email"]) == ("go-live", legal.GO_LIVE_VERSION, "ana@example.com")
+    assert a["details"]["legal_name"] == "Rosa Diaz" and a["details"]["business_type"] == "sole_proprietor"
+    assert c.get(f"/api/manage/businesses/{b['id']}/line").json()["go_live_accepted"] is True
+    # The other business hasn't accepted.
+    r = c.post(f"/api/manage/businesses/{other['id']}/go-live", json={}, headers=W)
+    assert r.status_code == 400 and "go-live terms" in r.json()["detail"]
+    assert store.acceptances(business_id=other["id"]) == []
+
+
 def test_google_sign_in_rejects_unverified_email_and_bad_state(app, monkeypatch):
     c, store, *_ = app
     r = google_sign_in(c, {"sub": "g-2", "email": "x@example.com", "email_verified": False}, monkeypatch)
@@ -137,7 +223,9 @@ def test_google_sign_in_rejects_unverified_email_and_bad_state(app, monkeypatch)
 
 def test_config_and_landing(app, monkeypatch):
     c, *_ = app
-    assert c.get("/api/manage/config").json() == {"google": False, "password_login": True}
+    config = c.get("/api/manage/config").json()
+    assert {k: config[k] for k in ("google", "password_login")} == {"google": False, "password_login": True}
+    assert config["legal"]["terms_version"] == legal.TERMS_VERSION
     monkeypatch.setenv("GOOGLE_CLIENT_ID", "cid")
     monkeypatch.setenv("GOOGLE_CLIENT_SECRET", "secret")
     assert c.get("/api/manage/config").json()["google"] is True
@@ -378,10 +466,10 @@ def test_go_live_buys_a_number_within_the_free_limit(app):
     c, store, fake, numbers = app
     sign_in(c, store)
     b = new_business(c)
-    r = c.post(f"/api/manage/businesses/{b['id']}/go-live", json={"area_code": "913"}, headers=W)
+    r = c.post(f"/api/manage/businesses/{b['id']}/go-live", json={"area_code": "913", **GO_LIVE}, headers=W)
     assert r.status_code == 400 and "publish" in r.json()["detail"]
     fill_and_publish(c, b["id"])
-    r = c.post(f"/api/manage/businesses/{b['id']}/go-live", json={"area_code": "913"}, headers=W)
+    r = c.post(f"/api/manage/businesses/{b['id']}/go-live", json={"area_code": "913", **GO_LIVE}, headers=W)
     assert r.json() == {"status": "live", "phone_number": "+19135550001"}
     assert numbers.bought == [("+19135550001", "Rosa's Bakery", "https://agent.example/voice")]
     twiml = c.post("/voice", data={"To": "+19135550001"}).text
@@ -401,8 +489,8 @@ def test_go_live_past_the_free_limit_waits_for_the_operator(app):
     first, second = new_business(c, "First"), new_business(c, "Second")
     for b in (first, second):
         fill_and_publish(c, b["id"])
-    assert c.post(f"/api/manage/businesses/{first['id']}/go-live", json={}, headers=W).json()["status"] == "live"
-    r = c.post(f"/api/manage/businesses/{second['id']}/go-live", json={"area_code": "816"}, headers=W)
+    assert c.post(f"/api/manage/businesses/{first['id']}/go-live", json=GO_LIVE, headers=W).json()["status"] == "live"
+    r = c.post(f"/api/manage/businesses/{second['id']}/go-live", json={"area_code": "816", **GO_LIVE}, headers=W)
     assert r.json() == {"status": "pending"} and len(numbers.bought) == 1
     assert c.get(f"/api/manage/businesses/{second['id']}/line").json()["pending"] is True
     assert c.get("/api/manage/admin/requests").status_code == 403  # not an operator
@@ -422,7 +510,7 @@ def test_daily_number_limit_across_everyone(app, monkeypatch):
         sign_in(c, store, email)
         b = new_business(c, email)
         fill_and_publish(c, b["id"])
-        c.post(f"/api/manage/businesses/{b['id']}/go-live", json={}, headers=W)
+        c.post(f"/api/manage/businesses/{b['id']}/go-live", json=GO_LIVE, headers=W)
     assert len(numbers.bought) == 1 and len(store.go_live_requests("pending")) == 1
 
 
@@ -431,15 +519,15 @@ def test_go_live_rules(app):
     owner = sign_in(c, store)
     b = new_business(c)
     fill_and_publish(c, b["id"])
-    assert c.post(f"/api/manage/businesses/{b['id']}/go-live", json={"area_code": "12"}, headers=W).status_code == 400
+    assert c.post(f"/api/manage/businesses/{b['id']}/go-live", json={"area_code": "12", **GO_LIVE}, headers=W).status_code == 400
     numbers.fail = "No numbers are available in area code 913. Try a nearby one."
-    r = c.post(f"/api/manage/businesses/{b['id']}/go-live", json={"area_code": "913"}, headers=W)
+    r = c.post(f"/api/manage/businesses/{b['id']}/go-live", json={"area_code": "913", **GO_LIVE}, headers=W)
     assert r.status_code == 400 and "nearby" in r.json()["detail"]
     # A manager can't take the line live or change the team.
     uid = store.add_user("staff@example.com")
     store.grant(uid, b["id"], "manager")
     sign_in(c, store, "staff@example.com")
-    assert c.post(f"/api/manage/businesses/{b['id']}/go-live", json={}, headers=W).status_code == 403
+    assert c.post(f"/api/manage/businesses/{b['id']}/go-live", json=GO_LIVE, headers=W).status_code == 403
     assert c.post(f"/api/manage/businesses/{b['id']}/team", json={"email": "x@example.com"}, headers=W).status_code == 403
     assert owner
 

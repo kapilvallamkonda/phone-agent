@@ -79,7 +79,11 @@ def _page(title: str, msg: str, status: int = 400) -> HTMLResponse:
 
 
 @router.get("/auth/google")
-async def start(request: Request):
+async def start(request: Request, accept: str = ""):
+    """accept: the Terms of Service version the person ticked on the sign-in card (legal.py),
+    recorded once they're signed in."""
+    from . import legal
+
     if not configured():
         return _page("Sign-in isn't set up", "Google sign-in isn't configured on this server yet.", 503)
     state = secrets.token_urlsafe(24)
@@ -91,7 +95,8 @@ async def start(request: Request):
         "code_challenge": challenge, "code_challenge_method": "S256", "prompt": "select_account",
     }
     resp = RedirectResponse(f"{AUTHORIZE_URL}?{urlencode(params)}", status_code=302)
-    resp.set_cookie(STATE_COOKIE, _sign(f"{state}.{verifier}.{int(time.time()) + STATE_SECONDS}"),
+    accepted = "1" if accept == legal.TERMS_VERSION else "0"
+    resp.set_cookie(STATE_COOKIE, _sign(f"{state}.{verifier}.{int(time.time()) + STATE_SECONDS}.{accepted}"),
                     max_age=STATE_SECONDS, httponly=True, samesite="lax", path="/auth/google",
                     secure=_base(request).startswith("https://"))
     return resp
@@ -103,9 +108,9 @@ async def callback(request: Request, code: str = "", state: str = "", error: str
         return _page("Not signed in", "Google sign-in was cancelled.")
     raw = _unsign(request.cookies.get(STATE_COOKIE, ""))
     try:
-        want_state, verifier, expires = raw.split(".") if raw else ("", "", "0")
+        want_state, verifier, expires, accepted_terms = raw.split(".") if raw else ("", "", "0", "0")
     except ValueError:
-        want_state, verifier, expires = "", "", "0"
+        want_state, verifier, expires, accepted_terms = "", "", "0", "0"
     if not raw or not hmac.compare_digest(want_state, state) or time.time() > int(expires):
         return _page("Not signed in", "That sign-in link expired. Please try again.")
 
@@ -150,7 +155,11 @@ async def callback(request: Request, code: str = "", state: str = "", error: str
     if not user["active"]:
         return _page("Account disabled", "This account has been disabled. Contact support.", 403)
 
-    from .manage import COOKIE, secure_cookie
+    from .manage import COOKIE, Who, record_terms, secure_cookie, terms_accepted
+
+    if accepted_terms == "1" and not terms_accepted(request, Who(email, [], user, store)):
+        record_terms(request, user["id"])  # ticked on the sign-in card (stage 1, legal.py)
+        store.track("terms_accepted", user_id=user["id"], method="signin")
 
     resp = RedirectResponse("/manage", status_code=302)
     resp.set_cookie(COOKIE, Accounts(store).start_session(user["id"]), max_age=14 * 86400, httponly=True,
