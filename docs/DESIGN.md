@@ -973,7 +973,11 @@ asserted per call; runs resume; a harness gate requires a person to re-approve a
 or cases change. Validated: a correct order passes and an empty call fails every check; the judge
 fails an empty, "I don't know" and a wrong answer. Pilot (5 cases): all pass, about $0.10 a call
 (Opus agent with a Sonnet caller and judge), so a full run (33 cases × 2) costs about $7 and takes
-a few minutes. **Run it before any prompt, tool or model change** (e.g. trying Sonnet for calls:
+a few minutes. **Baseline (2026-12-02, Opus 5.5, 33 cases × 2):** 97% ± 4% of calls pass (64/66);
+code checks 100%, judge 97%; $4.00 in all ($0.06 a call), about 2 minutes. The one failing case,
+`ev-wedding-advice` (both runs), is a real behaviour gap: the events agent lists six items before
+asking the date or ceremonies, against its own rule to ask first and suggest a little at a time.
+**Run it before any prompt, tool or model change** (e.g. trying Sonnet for calls:
 `--variant v1 --model claude-sonnet-5-5`), and add a case for every real call that goes wrong.
 
 ## 17. Analytics
@@ -1091,7 +1095,8 @@ review's quotes are short phrases. Analytics queries are scoped by `business_id`
   mailbox the pages name; SMS consent asked on the call, "Reply STOP" and A2P 10DLC
   registration (16e now collects the identity it needs); account and caller-data deletion
   and an export; Stripe Connect instead of one Ringcart Stripe account; a 911 prompt rule.
-- Phone-call eval (16h): run the full baseline (33 × 2), then compare Sonnet 5.5 for calls; grow
+- Phone-call eval (16h): fix the events agent listing items before asking the date
+  (`ev-wedding-advice`), then compare Sonnet 5.5 for calls; grow
   the cases from real calls that go wrong (the call reviews in section 17 list them).
 - Live booking (16g follow-up): connect the calendar businesses already use (Google Calendar,
   Square Appointments, salon software) so the agent books on the call; or build the bookings
