@@ -1,6 +1,6 @@
 # High-Level Design: Ringcart (Phone Agent) for Businesses
 
-Status: demo, hosted on Fly.io since 2026-11-18; no phone order saved yet. Last updated: 2026-12-02 (published pricing and 90-day trial; terms accepted in two stages; AI disclosure in every greeting; live at ringcart.ai; Hindi, Tamil, Kannada; greeting asks the language; side talk; background-noise settings; Indian English voice by default; event & wedding supplies template, guides, custom requests, Shopify).
+Status: demo, hosted on Fly.io since 2026-11-18; no phone order saved yet. Last updated: 2026-12-02 (front desk template and appointment requests; published pricing and 90-day trial; terms accepted in two stages; AI disclosure in every greeting; live at ringcart.ai; Hindi, Tamil, Kannada; greeting asks the language; side talk; background-noise settings; Indian English voice by default; event & wedding supplies template, guides, custom requests, Shopify).
 
 ## 1. Goal
 
@@ -684,9 +684,10 @@ days ahead and items with up to 120 days' notice.
   (browser and terminal) don't save requests, as they don't save orders.
 
 The agent is also given the year with today's date, so a date without a year ("March
-14th") is read as the next one. `salon` (services and appointments) is listed as
-**coming soon**: it needs the `bookings` module, so `parse_catalog` refuses it and it can't
-be registered.
+14th") is read as the next one. `front_desk` (services, questions, messages and appointment
+requests, no orders) covers any other business (section 16g). `salon` (live booking) is
+listed as **coming soon**: it needs the `bookings` module, so `parse_catalog` refuses it and
+it can't be registered.
 
 **Adding a kind of business** that only needs orders: a `Template` entry and a starter
 file. **Adding a module** (bookings): `phone_agent/modules/<name>.py` with its tool schemas,
@@ -878,6 +879,39 @@ Every acceptance is a new, never-updated row in `acceptances`: user, business (s
 document, version, time, IP, browser, and the identity given (stage 2). Bumping a version
 asks everyone again. Public pages: `/legal/terms`, `/legal/privacy`, `/legal/go-live`.
 
+## 16g. Front desk and appointment requests
+
+For businesses whose calls are questions, messages and appointments rather than orders:
+
+- **`front_desk` template** ("Front desk (any business)"): modules `guides`, `inquiries` and
+  `appointments`, no `orders`. The catalog is a list of **services**; a service may have no
+  price ("price on request": `price` empty or 0, allowed only for templates that don't take
+  orders, `Template.takes_orders`), and a front desk may publish with no services yet. Tax,
+  pickup and payment settings aren't shown or checked, there's no Orders tab, and the home
+  page shows calls and new requests. Without orders, the prompt gets a short "How to help"
+  section (the template's rules, what it declines, no card numbers, end_call). Rules: say a
+  price only if listed, never promise a time, offer to take a message for anything else.
+  Starter: `data/templates/front_desk.json`.
+- **Appointment requests** (`modules/appointments.py`, tool `request_appointment`): the agent
+  can't see a calendar, so it collects the service, times that suit the caller with a backup
+  (real dates with day names), name, number and whether it's OK to text, reads it back, and
+  records it with custom requests (`inquiries` with `kind = 'appointment'`,
+  `preferred_times`, `ok_to_text`, `confirmed_time`; migration v5). Staff get a text
+  (`notify_phone`). On the Requests tab staff **Confirm** a time or **Offer** another
+  (`POST .../inquiries/{n}/reply`); the caller gets a text ending "Reply STOP to opt out" only
+  if they agreed to texts, otherwise staff are told to call. Status `confirmed` or
+  `contacted`.
+- **"Tell us about your business"** on the create screen: the owner describes the business
+  in their words; `POST /api/manage/suggest-template` (Claude Haiku, `SUGGEST_MODEL`,
+  structured output, 20 a day per user) picks the best available template, drafts the
+  "about" text, rates the fit (good, partial, none) and lists what they want that isn't
+  supported yet (live calendar booking, delivery, outbound calls, Toast ...). The owner
+  sees the suggestion with an honest "not available yet" note and can change the type; the
+  description and unmet needs are recorded (`business_described` event) so we see demand.
+  On failure the owner just picks the type. We're smart about where it fits rather than
+  "we'll get back to you"; only the unsupported parts are deferred.
+- The paused-line message is now "isn't taking calls" (any kind of business).
+
 ## 16f. Pricing (published)
 
 Open pricing (`pricing.py`, public page `/pricing` with a calculator; the home page links
@@ -1015,6 +1049,9 @@ review's quotes are short phrases. Analytics queries are scoped by `business_id`
   mailbox the pages name; SMS consent asked on the call, "Reply STOP" and A2P 10DLC
   registration (16e now collects the identity it needs); account and caller-data deletion
   and an export; Stripe Connect instead of one Ringcart Stripe account; a 911 prompt rule.
+- Live booking (16g follow-up): connect the calendar businesses already use (Google Calendar,
+  Square Appointments, salon software) so the agent books on the call; or build the bookings
+  module. Check `business_described` events to see which calendars owners ask for.
 - Billing for the published plans (16f): Stripe subscriptions, per-call minute metering,
   the 90-day trial clock with reminders and the pause, usage on the dashboard, and
   forwarding to the business's phone when trial minutes run out.
@@ -1095,3 +1132,4 @@ review's quotes are short phrases. Analytics queries are scoped by `business_id`
 | 2026-12-02 | Greeting always says the agent is AI and the call is transcribed (16d); business greetings can't remove it; agent admits being AI when asked. |
 | 2026-12-02 | Terms accepted in two stages (16e): Terms of Service and Privacy Policy at sign-up (checkbox, recorded; needed to create a business), go-live terms and legal identity per business before a number; `acceptances` table; draft pages at `/legal`. |
 | 2026-12-02 | Published pricing at `/pricing` with a calculator (16f): 90-day free trial, Growth, Busy, Rush; the terms' fees sections use the same numbers (terms versions bumped). |
+| 2026-12-02 | Front desk template (services, maybe unpriced; no orders) and appointment requests staff confirm by text (16g); "Tell us about your business" suggests the setup and records unmet needs; `SUGGEST_MODEL`. |

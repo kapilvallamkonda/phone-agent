@@ -11,7 +11,8 @@ brings, in one place:
   start    start(session) -> sets up its per-call state on the CallSession
 
 Built: "orders" (cart, pickup, payment links, POS), "guides" (the business's longer
-write-ups, read on demand) and "inquiries" (custom requests staff quote on). Coming soon:
+write-ups, read on demand), "inquiries" (custom requests staff quote on) and "appointments"
+(appointment requests staff confirm). Coming soon:
 "bookings" (services, staff, availability, appointments). A module with no handler isn't built: templates that
 need it are "coming soon" and can't be used.
 
@@ -25,7 +26,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass
 
-from . import guides, inquiries, orders
+from . import appointments, guides, inquiries, orders
 
 
 @dataclass(frozen=True)
@@ -74,12 +75,22 @@ INQUIRIES = Module(
     start=inquiries.start,
 )
 
+APPOINTMENTS = Module(
+    name="appointments",
+    description="Take appointment requests (service, preferred times) for staff to confirm by text "
+                "or call. The agent never books.",
+    tools=tuple(appointments.TOOLS),
+    handle=appointments.handle,
+    prompt=appointments.prompt,
+    start=appointments.start,
+)
+
 BOOKINGS = Module(
     name="bookings",
     description="Book appointments for services with a length and a staff member. Coming soon.",
 )
 
-MODULES: dict[str, Module] = {m.name: m for m in (ORDERS, GUIDES, INQUIRIES, BOOKINGS)}
+MODULES: dict[str, Module] = {m.name: m for m in (ORDERS, GUIDES, INQUIRIES, APPOINTMENTS, BOOKINGS)}
 BUILT = frozenset(name for name, m in MODULES.items() if m.built)
 
 

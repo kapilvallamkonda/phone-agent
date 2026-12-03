@@ -18,7 +18,7 @@ def starter(template_id):
     return json.loads((STARTERS / f"{template_id}.json").read_text())
 
 
-@pytest.mark.parametrize("template_id", ["restaurant", "retail"])
+@pytest.mark.parametrize("template_id", ["restaurant", "retail", "front_desk"])
 def test_every_available_template_has_a_valid_starter(template_id):
     raw = starter(template_id)
     result = check_catalog(raw)
@@ -102,7 +102,8 @@ def test_manage_editor_sends_the_template(tmp_path, monkeypatch):
             assert "Gift-wrappable." in ed["template"]["tags"]
             assert next(f for f in ed["schema"] if f["path"] == "name")["label"] == "Business name"
             listed = {t["id"]: t["status"] for t in c.get("/api/manage/templates", headers=auth).json()}
-            assert listed == {"restaurant": "available", "retail": "available", "events": "available", "salon": "coming_soon"}
+            assert listed == {"restaurant": "available", "retail": "available", "events": "available",
+                          "front_desk": "available", "salon": "coming_soon"}
             r = c.post("/voice", data={"To": "+15550004444"})
             assert "How can I help you today?" in r.text
     finally:

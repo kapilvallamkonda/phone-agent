@@ -507,7 +507,7 @@ def test_go_live_buys_a_number_within_the_free_limit(app):
     assert "Thanks for calling Rosa's Bakery" in twiml
     # Pause and resume.
     c.post(f"/api/manage/businesses/{b['id']}/pause", headers=W)
-    assert "isn't taking orders" in c.post("/voice", data={"To": "+19135550001"}).text
+    assert "isn't taking calls" in c.post("/voice", data={"To": "+19135550001"}).text
     c.post(f"/api/manage/businesses/{b['id']}/resume", headers=W)
     assert "Rosa's Bakery" in c.post("/voice", data={"To": "+19135550001"}).text
     line = c.get(f"/api/manage/businesses/{b['id']}/line").json()

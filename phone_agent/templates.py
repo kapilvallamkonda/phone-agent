@@ -6,8 +6,9 @@ business:
 
   - modules     what the agent can do on a call. Built: "orders" (cart, pickup, payment),
                 "guides" (the business's longer write-ups, looked up on demand) and
-                "inquiries" (custom requests staff quote on). "bookings" (services, staff,
-                appointments) is coming soon.
+                "inquiries" (custom requests staff quote on) and "appointments" (appointment
+                requests staff confirm). "bookings" (live availability, booked on the call) is
+                coming soon.
   - words       how the editor and the agent talk about it (menu/dish vs catalog/product)
   - prompt      the agent's role, business rules and what it politely declines
   - settings    label/help changes and extra settings for the /manage form
@@ -44,6 +45,12 @@ class Template:
     faq_suggestions: tuple[str, ...] = ()
 
     @property
+    def takes_orders(self) -> bool:
+        """Without the orders module there's no cart, tax, pickup or payment: services can be
+        listed without a price, and those settings aren't asked for."""
+        return "orders" in self.modules
+
+    @property
     def status(self) -> str:
         from .modules import BUILT  # here, not at the top: modules import the catalog, which imports this
 
@@ -53,6 +60,7 @@ class Template:
         """What the /manage page needs."""
         return {"id": self.id, "label": self.label, "description": self.description,
                 "modules": list(self.modules), "status": self.status, "words": self.words,
+                "takes_orders": self.takes_orders,
                 "tags": list(self.tags), "faq_suggestions": list(self.faq_suggestions)}
 
 
@@ -160,6 +168,43 @@ EVENTS = Template(
                      "Do you rent items?", "Where do I pick up?", "Are the flowers fresh or artificial?"),
 )
 
+FRONT_DESK = Template(
+    id="front_desk",
+    label="Front desk (any business)",
+    description="Answers questions about your services, prices, hours and location, takes messages, "
+                "and takes appointment requests for you to confirm: salons, clinics, repair shops, "
+                "tutors, consultants, offices and any other business.",
+    modules=("guides", "inquiries", "appointments"),
+    words={
+        "business": "business", "catalog": "services", "item": "service", "items": "services",
+        "section": "category", "unavailable": "not offered right now",
+        "unavailable_short": "Not offered", "prepare": "booking",
+    },
+    role="You are the phone assistant for {name}. You answer callers' questions about the business "
+         "(its services, prices, hours and location) from what's below, take messages for the team, "
+         "and take appointment requests for the team to confirm.",
+    rules=(
+        "Say a service's price only if it's listed. If a service has no price, say the team will "
+        "give them a quote, and offer to take a request.",
+        "You can't see the team's calendar, so never promise a time or say an appointment is "
+        "booked: take a request and say the team will confirm it.",
+        "If the caller asks for something the business doesn't list, say so plainly, and offer to "
+        "take a message for the team.",
+    ),
+    declines="complaints, refunds, medical, legal or financial advice",
+    greeting="Thanks for calling {name}! How can I help you today?",
+    tags=("Popular.", "New.", "By appointment.", "Walk-ins welcome.", "Consultation first.",
+          "Price varies.", "Takes about 30 minutes.", "Takes about an hour."),
+    setting_overrides={
+        "about": {"help": "A few sentences the agent uses to describe you, e.g. \"Family-run eyebrow "
+                          "threading and henna salon. Walk-ins welcome; appointments for bridal henna.\""},
+        "notify_phone": {"label": "Text new requests and appointment requests to"},
+    },
+    faq_suggestions=("Do you take walk-ins?", "How far ahead should I book?", "What's your cancellation policy?",
+                     "Do you accept insurance or cards?", "Is there parking?", "How long does it take?",
+                     "Do you offer gift cards?"),
+)
+
 SALON = Template(
     id="salon",
     label="Salon / services (coming soon)",
@@ -176,7 +221,7 @@ SALON = Template(
     tags=("Popular.", "New client special.", "Consultation required."),
 )
 
-TEMPLATES: dict[str, Template] = {t.id: t for t in (RESTAURANT, RETAIL, EVENTS, SALON)}
+TEMPLATES: dict[str, Template] = {t.id: t for t in (RESTAURANT, RETAIL, EVENTS, FRONT_DESK, SALON)}
 DEFAULT = "restaurant"
 
 

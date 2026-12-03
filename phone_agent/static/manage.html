@@ -296,6 +296,9 @@
   const API = "/api/manage";
   // Words and tags for this kind of business come from its template (S.ed.template).
   const W = () => S.ed.template.words;
+  // A front desk (no orders module) lists services, maybe without prices, and has no orders.
+  const takesOrders = () => !S.ed || S.ed.template.takes_orders !== false;
+  const priceText = p => (p ? money(p) : (takesOrders() ? money(p) : "On request"));
   const cap = s => s.charAt(0).toUpperCase() + s.slice(1);
   const SAVE_DELAY = 1200;
 
@@ -485,12 +488,37 @@
         el("span", { class: "sub" }, t.description));
     }));
     drawCards();
+    // "Tell us about your business": we suggest the kind of setup and draft "about"; the
+    // owner confirms by keeping or changing the selected card. Honest about what isn't
+    // supported yet (recorded so we see demand).
+    let about = "";
+    const desc = el("textarea", { id: "bdesc", rows: 3, maxlength: 1500,
+      placeholder: "e.g. We're a family eyebrow threading and henna salon in Austin. People call to ask prices and book bridal henna." });
+    const hint = el("div", { "aria-live": "polite" });
+    const suggestBtn = el("button", { class: "btn small", type: "button", onclick: async () => {
+      if (desc.value.trim().length < 10) { hint.replaceChildren(el("p", { class: "sub" }, "Tell us a little more first.")); return; }
+      suggestBtn.disabled = true; hint.replaceChildren(el("p", { class: "sub" }, "Thinking…"));
+      try {
+        const r = await api("POST", "/suggest-template", { description: desc.value });
+        if (!r.template) { hint.replaceChildren(el("p", { class: "sub" }, "We couldn't suggest one this time. Pick the closest type above.")); }
+        else {
+          chosen = r.template; about = r.about || ""; drawCards();
+          hint.replaceChildren(el("div", { class: "note " + (r.fit === "good" ? "info" : "warn") },
+            el("strong", {}, "Suggested: " + r.label.replace(" (coming soon)", "")), " ", r.explanation || "",
+            r.not_yet && r.not_yet.length ? el("div", { style: "margin-top:6px" }, "Not available yet: ", r.not_yet.join("; "),
+              ". We've noted it, and we'll let you know when it's ready.") : null,
+            el("div", { class: "sub", style: "margin-top:6px" }, "You can change the type above if it isn't right.")));
+        }
+      } catch (x) { hint.replaceChildren(el("p", { class: "err" }, x.message)); }
+      suggestBtn.disabled = false;
+    } }, "Suggest a setup");
     const submit = el("button", { class: "btn primary big", type: "submit" }, "Create my phone agent");
     screen(el("form", { onsubmit: async e => {
         e.preventDefault(); err.textContent = ""; submit.disabled = true;
         try {
           let tz = ""; try { tz = Intl.DateTimeFormat().resolvedOptions().timeZone || ""; } catch {}
-          const r = await api("POST", "/businesses", { name: name.value, template: chosen, timezone: tz });
+          const r = await api("POST", "/businesses", { name: name.value, template: chosen, timezone: tz,
+                                                         about: about || desc.value.trim().slice(0, 600) });
           S.me = await api("GET", "/me"); S.rid = r.id; store.set("manage.business", r.id); S.tab = "home";
           await loadEditor();
         } catch (x) { err.textContent = x.message; submit.disabled = false; }
@@ -498,8 +526,11 @@
       logo(),
       el("h2", { style: "margin-top:18px" }, first ? "Let's set up your phone agent" : "Add a business"),
       el("p", { class: "sub" }, "It takes about ten minutes. You can change everything later."),
-      el("div", { class: "field" }, el("span", { class: "lbl" }, "What kind of business is it?"), cards),
       el("div", { class: "field" }, el("label", { for: "bname" }, "Business name"), name),
+      el("div", { class: "field" }, el("label", { for: "bdesc" }, "Tell us about your business (optional)"), desc,
+        el("span", { class: "help" }, "What you do, and what callers usually ask for. We'll suggest the right setup."),
+        el("div", { class: "row" }, suggestBtn), hint),
+      el("div", { class: "field" }, el("span", { class: "lbl" }, "What kind of business is it?"), cards),
       err, el("div", { class: "row", style: "justify-content:space-between" },
         first ? signOutBtn() : el("button", { class: "btn", type: "button", onclick: () => loadEditor() }, "Cancel"), submit)));
     app.querySelector(".card").classList.add("wide");
@@ -673,8 +704,8 @@
   }
 
   let refreshTimer = null;
-  const TABS = () => [["home", "Home"], ["orders", "Orders"], ["calls", "Calls"], ["requests", "Requests"], ["insights", "Insights"], ["catalog", cap(W().catalog)],
-    ["settings", "Settings"], ["team", "Team"], ["history", "History"]]
+  const TABS = () => [["home", "Home"]].concat(takesOrders() ? [["orders", "Orders"]] : []).concat([["calls", "Calls"], ["requests", "Requests"], ["insights", "Insights"], ["catalog", cap(W().catalog)],
+    ["settings", "Settings"], ["team", "Team"], ["history", "History"]])
     .concat(S.me.operator ? [["analytics", "Analytics"], ["operator", "Operator"]] : []);
 
   function render() {
@@ -823,7 +854,7 @@
           opts ? el("span", { class: "badge" }, opts + (opts > 1 ? " choices" : " choice")) : null,
           extras ? el("span", { class: "badge" }, extras + (extras > 1 ? " extras" : " extra")) : null,
           it.pos ? el("span", { class: "badge ok" }, "POS") : null) : null),
-      el("div", { class: "price" }, money(it.price)), toggle);
+      el("div", { class: "price" }, priceText(it.price)), toggle);
   }
 
   async function renameCategory(cat) {
@@ -876,7 +907,7 @@
           el("input", { id: "f-cat", type: "text", list: "cats", value: it.category, maxlength: 100,
                         oninput: e => { it.category = e.target.value; edit(); } }),
           el("datalist", { id: "cats" }, categories.map(c => el("option", { value: c })))),
-        el("div", { class: "field" }, el("label", { for: "f-price" }, "Price"),
+        el("div", { class: "field" }, el("label", { for: "f-price" }, takesOrders() ? "Price" : "Price (0 = on request)"),
           moneyInput(it.price, v => { it.price = v; delete it.placeholder_price; edit(); }, "f-price"))),
       isEstimated(it) ? el("div", { class: "placeholder" }, "This price was estimated. Change it, or confirm it's right.",
         el("button", { class: "btn small", type: "button", onclick: () => { delete it.placeholder_price; edit(true); } }, "It's right")) : null,
@@ -903,7 +934,7 @@
         isNew ? el("button", { class: "btn primary", type: "button", onclick: () => {
           if (!it.name.trim()) return toast(`Give the ${W().item} a name.`);
           if (!it.category.trim()) return toast(`Choose a ${W().section}.`);
-          if (!(it.price > 0)) return toast("Set a price.");
+          if (!(it.price > 0) && takesOrders()) return toast("Set a price.");
           const ids = new Set(S.catalog.items.map(i => i.id));
           let id = slug(it.name), n = 2;
           while (ids.has(id)) id = slug(it.name) + "_" + n++;
@@ -1384,10 +1415,22 @@
     const stats = el("div", { class: "tiles" }, loading());
     const recent = el("div", { class: "orders" });
     const load = async () => {
+      const tile = (label, value) => el("div", { class: "tile" }, el("div", { class: "label" }, label), el("div", { class: "value" }, value));
+      if (!takesOrders()) {  // a front desk: calls and requests, no orders
+        const [reqs, calls] = await Promise.all([api("GET", `/businesses/${S.rid}/inquiries`),
+                                                 api("GET", `/businesses/${S.rid}/calls?limit=200`)]);
+        const open = reqs.filter(q => q.status === "new");
+        stats.replaceChildren(tile("Calls today", calls.filter(c => today(c.started_at)).length),
+          tile("New requests", open.length), tile("Appointment requests", open.filter(q => q.kind === "appointment").length));
+        recent.replaceChildren(...(open.length ? open.slice(0, 5).map(q => el("div", { class: "panel call" },
+            el("strong", {}, `#${q.number} `, q.customer_name || "Caller"), " ", el("span", { class: "sub" }, q.summary),
+            q.preferred_times ? el("div", { class: "sub" }, "Wants: " + q.preferred_times) : null))
+          : [el("div", { class: "empty" }, "No new requests. Call your number to try one.")]));
+        return;
+      }
       const [orders, calls] = await Promise.all([api("GET", `/businesses/${S.rid}/orders?limit=200`),
                                                  api("GET", `/businesses/${S.rid}/calls?limit=200`)]);
       const t = orders.filter(o => today(o.created_at));
-      const tile = (label, value) => el("div", { class: "tile" }, el("div", { class: "label" }, label), el("div", { class: "value" }, value));
       stats.replaceChildren(tile("Orders today", t.length), tile("Sales today", money(t.reduce((s, o) => s + o.total, 0))),
         tile("Calls today", calls.filter(c => today(c.started_at)).length));
       recent.replaceChildren(...(orders.length ? orders.slice(0, 5).map(orderCard)
@@ -1403,14 +1446,15 @@
       el("section", { class: "panel liveline" },
         el("div", {}, el("div", { class: "sub" }, "Your agent answers"), el("div", { class: "bigphone" }, fmtPhone(line.phone_number)),
           el("div", { class: "row wrap" }, badge(line.active ? ["Live", "ok"] : ["Paused", "warn"]),
-            el("span", { class: "sub" }, line.active ? "Callers can order now." : "Callers hear that you're not taking orders."))),
+            el("span", { class: "sub" }, line.active ? (takesOrders() ? "Callers can order now." : "Your agent is answering calls.")
+              : "Callers hear that you're not taking calls on this line right now."))),
         el("div", { class: "row wrap" }, el("button", { class: "btn", onclick: openTestChat }, "Talk to my agent"), toggle),
         el("details", { class: "sub" }, el("summary", {}, "Use your existing number"),
           el("p", {}, `Keep your current number: ask your phone company to forward calls to ${fmtPhone(line.phone_number)}, `,
             "either always or only when nobody picks up."))),
       stats,
-      el("div", { class: "row", style: "justify-content:space-between;margin-top:18px" }, el("h2", {}, "Latest orders"),
-        el("button", { class: "linkish", onclick: () => { S.tab = "orders"; render(); } }, "See all")),
+      el("div", { class: "row", style: "justify-content:space-between;margin-top:18px" }, el("h2", {}, takesOrders() ? "Latest orders" : "New requests"),
+        el("button", { class: "linkish", onclick: () => { S.tab = takesOrders() ? "orders" : "requests"; render(); } }, "See all")),
       recent);
   }
 
@@ -1451,28 +1495,49 @@
   }
 
   // ---- requests: custom requests callers left for a quote or callback ----
-  const REQUEST_STATUS = { new: ["New", "warn"], contacted: ["Contacted", ""], closed: ["Closed", "ok"] };
+  const REQUEST_STATUS = { new: ["New", "warn"], contacted: ["Contacted", ""], confirmed: ["Confirmed", "ok"], closed: ["Closed", "ok"] };
   function requestsView() {
     const box = el("div", { class: "calls" }, loading());
     return later(box, async () => {
       const list = await api("GET", `/businesses/${S.rid}/inquiries`);
-      if (!list.length) return el("div", { class: "empty" }, "No requests yet. When a caller asks for something your " +
-        `${W().catalog} can't price (custom work, a large order, something you don't list), the agent takes it down here.`);
+      if (!list.length) return el("div", { class: "empty" }, takesOrders()
+        ? `No requests yet. When a caller asks for something your ${W().catalog} can't price (custom work, a large order, something you don't list), the agent takes it down here.`
+        : "No requests yet. Messages, quote requests and appointment requests from callers show up here.");
       return list.map(q => {
         const setStatus = async status => {
           try { await api("POST", `/businesses/${S.rid}/inquiries/${q.number}`, { status }); q.status = status; render(); }
           catch (e) { toast(e.message); }
         };
+        const appt = q.kind === "appointment";
+        // Appointment requests: staff confirm a time or offer another; the caller gets a text
+        // if they agreed to one, otherwise staff call them.
+        const when = el("input", { type: "text", maxlength: 120, placeholder: "e.g. Tue Dec 9, 4:30 pm", "aria-label": "Day and time",
+                                   class: "grow", value: q.confirmed_time || "" });
+        const reply = async action => {
+          if (!when.value.trim()) { when.focus(); return toast("Enter the day and time first."); }
+          try {
+            const r = await api("POST", `/businesses/${S.rid}/inquiries/${q.number}/reply`, { action, time: when.value });
+            Object.assign(q, { status: r.status, confirmed_time: r.confirmed_time });
+            toast(r.texted ? "Texted them." : `Not texted: call them at ${fmtPhone(q.customer_phone)}.`); render();
+          } catch (e) { toast(e.message); }
+        };
         return el("div", { class: "panel call" },
           el("div", { class: "row wrap" }, el("strong", {}, `#${q.number} `, q.customer_name || "Caller"),
             " ", el("span", { class: "sub" }, fmtPhone(q.customer_phone) || ""), " ", badge(REQUEST_STATUS[q.status] || [q.status, ""]),
+            appt ? badge(["Appointment", ""]) : null,
             el("span", { class: "sub grow", style: "text-align:right" }, fmtTime(q.created_at))),
-          el("p", {}, q.summary),
+          el("p", {}, appt ? q.summary.replace(/^Appointment: /, "") : q.summary),
+          appt && q.preferred_times ? el("p", { class: "sub" }, "Times that suit them: " + q.preferred_times) : null,
+          appt && q.confirmed_time ? el("p", { class: "sub" }, (q.status === "confirmed" ? "Confirmed for: " : "Offered: ") + q.confirmed_time) : null,
+          appt ? el("p", { class: "sub" }, q.ok_to_text ? "OK to text them." : "Didn't agree to texts: call them.") : null,
           q.event_date ? el("p", { class: "sub" }, "Event date: " + q.event_date) : null,
           q.budget ? el("p", { class: "sub" }, "Budget: " + q.budget) : null,
           q.details ? el("p", { class: "sub", style: "white-space:pre-wrap" }, q.details) : null,
+          appt && q.status !== "closed" ? el("div", { class: "row wrap" }, when,
+            el("button", { class: "btn small primary", onclick: () => reply("confirm") }, "Confirm"),
+            el("button", { class: "btn small", onclick: () => reply("offer") }, "Offer this time instead")) : null,
           el("div", { class: "row wrap" },
-            q.status !== "contacted" ? el("button", { class: "btn small", onclick: () => setStatus("contacted") }, "Mark contacted") : null,
+            !appt && q.status !== "contacted" ? el("button", { class: "btn small", onclick: () => setStatus("contacted") }, "Mark contacted") : null,
             q.status !== "closed" ? el("button", { class: "btn small", onclick: () => setStatus("closed") }, "Close") : null,
             q.status !== "new" ? el("button", { class: "btn small", onclick: () => setStatus("new") }, "Reopen") : null));
       });

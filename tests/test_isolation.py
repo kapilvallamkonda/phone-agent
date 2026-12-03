@@ -75,7 +75,7 @@ def test_broken_catalog_only_takes_its_own_business_offline(tmp_path, monkeypatc
         with TestClient(server.app) as c:  # starts despite the broken catalog
             assert "Thanks for calling Bella Cucina" in c.post("/voice", data={"To": BELLA_PHONE}).text
             ghost = c.post("/voice", data={"To": "+15550006666"}).text
-            assert "isn't taking orders" in ghost and "ConversationRelay" not in ghost
+            assert "isn't taking calls" in ghost and "ConversationRelay" not in ghost
             listing = {r["slug"]: r for r in c.get("/businesses", headers={"Authorization": "Bearer tok"}).json()}
             assert listing["bella-cucina"]["status"] == "ok"
             assert listing["ghost"]["status"] == "broken" and "unknown template" in listing["ghost"]["problem"]
@@ -104,13 +104,13 @@ def test_websocket_needs_the_token_from_voice(app, monkeypatch):
     # No token: someone opening the WebSocket directly can't start a call.
     with c.websocket_connect(f"/ws?business={taco}") as ws:
         ws.send_text(setup_msg("CA1", TACO_PHONE))
-        assert "isn't taking orders" in first_reply(ws)["token"]
+        assert "isn't taking calls" in first_reply(ws)["token"]
     # A token issued for another business, or another call, doesn't work either.
     for business, call in ((bella, "CA2"), (taco, "CAother")):
         token = server.call_token(business, call)
         with c.websocket_connect(f"/ws?business={taco}&token={token}") as ws:
             ws.send_text(setup_msg("CA2", TACO_PHONE))
-            assert "isn't taking orders" in first_reply(ws)["token"]
+            assert "isn't taking calls" in first_reply(ws)["token"]
     # Expired.
     old = server.call_token(taco, "CA3", now=time.time() - 3600)
     assert not server.check_call_token(old, taco, "CA3")
@@ -139,7 +139,7 @@ def test_dialed_number_must_match_the_business(app):
     c, store, bella, taco = app
     with c.websocket_connect(f"/ws?business={taco}") as ws:
         ws.send_text(setup_msg("CA5", BELLA_PHONE))  # URL says Taco Town, Bella was dialed
-        assert "isn't taking orders" in first_reply(ws)["token"]
+        assert "isn't taking calls" in first_reply(ws)["token"]
     assert store.recent_calls() == []  # no call was recorded for either
 
 

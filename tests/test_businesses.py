@@ -163,5 +163,5 @@ def test_call_for_unknown_business_is_ended(app):
     c, _, _ = app
     with c.websocket_connect("/ws?business=99") as ws:
         ws.send_text(json.dumps({"type": "setup", "callSid": "CAx", "to": "+15550007777"}))
-        assert "isn't taking orders" in json.loads(ws.receive_text())["token"]
+        assert "isn't taking calls" in json.loads(ws.receive_text())["token"]
         assert json.loads(ws.receive_text())["type"] == "end"

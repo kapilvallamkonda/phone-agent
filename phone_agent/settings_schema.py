@@ -97,7 +97,9 @@ def settings_for(template=None) -> list[dict]:
     """The settings form for a kind of business (templates.Template, or None for the base)."""
     if template is None:
         return _with_options([dict(f) for f in SETTINGS])
-    fields = [{**f, **template.setting_overrides.get(f["path"], {})} for f in SETTINGS]
+    # Pickup, tax and payment settings only apply to businesses that take orders.
+    fields = [{**f, **template.setting_overrides.get(f["path"], {})} for f in SETTINGS
+              if template.takes_orders or f["group"] not in ("Orders", "Payment")]
     for f in fields:
         if f["path"] == "greeting":  # show this template's default greeting
             f["help"] = ("The first thing callers hear. Leave blank for: "

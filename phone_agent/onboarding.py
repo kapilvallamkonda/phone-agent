@@ -23,6 +23,7 @@ limits waits for the operator to approve it.
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import os
 import re
@@ -102,22 +103,102 @@ async def create_business(request: Request) -> dict:
         store.grant(who.user["id"], business_id, role="owner")
     store.track("business_created", business_id, user_id=(who.user or {}).get("id"), template=template.id)
     _capture("business_created", {"template": template.id})
-    store.save_draft(business_id, _fresh_catalog(template.id, name, str(data.get("timezone") or "")),
+    about = " ".join(str(data.get("about") or "").split())[:600]
+    store.save_draft(business_id, _fresh_catalog(template.id, name, str(data.get("timezone") or ""), about),
                      None, None, who.label)
     log.info("%s created business %s (%s)", who.label, business_id, template.id)
     return {"id": business_id, **_editor_state(request, store.business(business_id))}
 
 
-def _fresh_catalog(template_id: str, name: str, tz: str | None = None) -> dict:
+SUGGEST_MODEL = os.environ.get("SUGGEST_MODEL", "claude-haiku-5-5")
+SUGGESTIONS_PER_DAY = 20
+
+# What the agent can't do yet, so a description asking for it is answered honestly.
+NOT_YET = ("booking appointments straight into a calendar during the call (appointment requests "
+           "the team confirms are supported); delivery orders; calling or texting customers first "
+           "(outbound or marketing); the Toast point of sale; taking payments for services or "
+           "deposits; transferring a call to a person; reservations for tables")
+
+SUGGEST_PROMPT = """A business owner is signing up for an AI phone assistant that answers their business's calls. \
+Pick the kind of setup that fits their description best.
+
+Kinds of setup:
+{templates}
+
+The assistant can't do these yet: {not_yet}.
+
+Rules:
+- template: the best fit. Use front_desk for any business that doesn't take orders for pickup \
+(services, appointments, information), and when nothing else fits.
+- fit: "good" if that setup covers what they described, "partial" if it covers the main thing but \
+something they want isn't supported yet, "none" if the assistant can't really help them yet.
+- not_yet: the things they want that the assistant can't do yet, in a few plain words each. Empty \
+if none.
+- about: one or two sentences, written as the business, that the assistant can use to describe \
+it to callers. Only facts from their description; no prices, hours or claims they didn't make.
+- explanation: one short, friendly sentence to the owner saying what the assistant will do for \
+them, and, if fit isn't good, what it can't do yet."""
+
+
+def _suggest_schema(ids: list[str]) -> dict:
+    return {"type": "object", "additionalProperties": False,
+            "required": ["template", "fit", "not_yet", "about", "explanation"],
+            "properties": {
+                "template": {"type": "string", "enum": ids},
+                "fit": {"type": "string", "enum": ["good", "partial", "none"]},
+                "not_yet": {"type": "array", "items": {"type": "string"}},
+                "about": {"type": "string"},
+                "explanation": {"type": "string"}}}
+
+
+@router.post("/api/manage/suggest-template")
+async def suggest_template(request: Request) -> dict:
+    """From the owner's own words about their business: the best kind of setup, a draft
+    "about", and anything they want that isn't supported yet (recorded, so we see demand).
+    The owner always confirms the choice; on any failure they just pick it themselves."""
+    who = _who(request)
+    _check_write(request)
+    description = " ".join(str((await _json(request)).get("description", "")).split())[:1500]
+    if len(description) < 10:
+        raise HTTPException(status_code=400, detail="tell us a little more about your business")
+    store = request.app.state.store
+    scope = f"user:{who.user['id']}" if who.user else "operator"
+    if not store.take_usage(scope, "suggest_template", _today(), SUGGESTIONS_PER_DAY):
+        raise HTTPException(status_code=429, detail="that's a lot of tries today; pick a type below instead")
+    available = [t for t in TEMPLATES.values() if t.status == "available"]
+    listing = "\n".join(f"- {t.id}: {t.label}. {t.description}" for t in available)
+    try:
+        async with request.app.state.client.beta.messages.stream(
+            model=SUGGEST_MODEL, max_tokens=1000,
+            output_config={"effort": "low", "format": {"type": "json_schema",
+                                                       "schema": _suggest_schema([t.id for t in available])}},
+            system=SUGGEST_PROMPT.format(templates=listing, not_yet=NOT_YET),
+            messages=[{"role": "user", "content": f"<description>\n{description}\n</description>"}],
+        ) as stream:
+            message = await stream.get_final_message()
+        if message.stop_reason in ("refusal", "max_tokens"):
+            raise ValueError(message.stop_reason)
+        out = json.loads(next(b.text for b in message.content if b.type == "text"))
+        template = TEMPLATES[out["template"]]
+    except Exception:
+        log.exception("suggesting a template failed")
+        return {"template": None}
+    not_yet = [str(x)[:120] for x in out.get("not_yet") or []][:6]
+    store.track("business_described", user_id=(who.user or {}).get("id"), template=template.id,
+                fit=out.get("fit"), not_yet=not_yet)
+    _capture("business_described", {"template": template.id, "fit": out.get("fit")})
+    return {"template": template.id, "label": template.label, "fit": out.get("fit"), "not_yet": not_yet,
+            "about": str(out.get("about", ""))[:600], "explanation": str(out.get("explanation", ""))[:300]}
+
+
+def _fresh_catalog(template_id: str, name: str, tz: str | None = None, about: str = "") -> dict:
     """A new business's starting draft: just its name and default settings, no items."""
-    return {
-        "template": template_id,
-        "settings": {"name": name, "timezone": tz if tz and valid_timezone(tz) else default_timezone(),
-                     "order_types": ["pickup"], "pickup_minutes": 20,
-                     "payment": {"required_before_cooking": False, "pay_within_minutes": 30},
-                     "about": "", "faq": []},
-        "items": [],
-    }
+    settings = {"name": name, "timezone": tz if tz and valid_timezone(tz) else default_timezone(),
+                "about": about, "faq": []}
+    if get_template(template_id).takes_orders:
+        settings.update({"order_types": ["pickup"], "pickup_minutes": 20,
+                         "payment": {"required_before_cooking": False, "pay_within_minutes": 30}})
+    return {"template": template_id, "settings": settings, "items": []}
 
 
 @router.post("/api/manage/businesses/{business_id}/start-over")
@@ -588,6 +669,53 @@ async def inquiry_status(request: Request, business_id: int, number: int) -> dic
         raise HTTPException(status_code=400, detail=str(e))
     _capture("inquiry_status_changed", {"status": status})
     return {"number": number, "status": status}
+
+
+@router.post("/api/manage/businesses/{business_id}/inquiries/{number}/reply")
+async def appointment_reply(request: Request, business_id: int, number: int) -> dict:
+    """Staff answer an appointment request (modules/appointments.py): "confirm" a time, or
+    "offer" another one. The caller gets a text if they agreed to one; otherwise staff call."""
+    who = _who(request)
+    _check_write(request)
+    row = _business(request, who, business_id)
+    data = await _json(request)
+    action, when = str(data.get("action", "")), " ".join(str(data.get("time", "")).split())[:120]
+    if action not in ("confirm", "offer"):
+        raise HTTPException(status_code=400, detail="action must be confirm or offer")
+    if not when:
+        raise HTTPException(status_code=400, detail="enter the day and time")
+    store = request.app.state.store
+    q = store.inquiry(row.id, number)
+    if q is None or q["kind"] != "appointment":
+        raise HTTPException(status_code=404, detail="no such appointment request")
+    name = _business_name(request, row)
+    service = q["summary"].removeprefix("Appointment: ")
+    call_us = f" To change it, call {_say_phone(row.phone_number)}." if row.phone_number else ""
+    if action == "confirm":
+        text = f"{name}: your appointment for {service} is confirmed for {when}.{call_us}"
+    else:
+        reply = f" Call {_say_phone(row.phone_number)} to confirm." if row.phone_number else " Reply to confirm."
+        text = f"{name}: we can't do the time you asked for {service}, but we can offer {when}.{reply}"
+    text += " Reply STOP to opt out."
+    sms = getattr(request.app.state, "sms", None)
+    texted = False
+    if q["ok_to_text"] and sms is not None and q["customer_phone"]:
+        try:
+            await asyncio.to_thread(sms.send, q["customer_phone"], text)
+            texted = True
+        except Exception:
+            log.exception("business %s: couldn't text appointment reply #%s", row.id, number)
+    status = "confirmed" if action == "confirm" else "contacted"
+    store.set_inquiry_status(row.id, number, status, confirmed_time=when)
+    store.track("appointment_" + ("confirmed" if action == "confirm" else "offered"), row.id, texted=texted)
+    _capture("appointment_replied", {"action": action, "texted": texted})
+    return {"number": number, "status": status, "confirmed_time": when, "texted": texted,
+            "text": text, "call_them": not texted}
+
+
+def _say_phone(e164: str | None) -> str:
+    d = re.sub(r"\D", "", e164 or "")[-10:]
+    return f"({d[:3]}) {d[3:6]}-{d[6:]}" if len(d) == 10 else (e164 or "")
 
 
 @router.get("/api/manage/businesses/{business_id}/calls/{call_id}")

@@ -137,7 +137,8 @@ call or text them back about it."""
 
 def prompt(catalog, payment_links: bool) -> str:
     examples = {"restaurant": "catering, large party orders, dishes not on the menu",
-                "events": "custom designs, full setups, rentals, services, large quantities"}
+                "events": "custom designs, full setups, rentals, services, large quantities",
+                "front_desk": "a quote, a message for the team, a callback, something not listed"}
     return _SECTION.format(catalog=catalog.template.words["catalog"],
                            examples=examples.get(catalog.template.id, "custom orders, large quantities, items "
                                                                        "you don't carry"))

@@ -171,7 +171,7 @@ EOF
 ```
 
 Expect `Thanks for calling <name>` (or their custom greeting) and `/ws?business=<id>`.
-"isn't taking orders" means the number isn't registered (or is on another business).
+"isn't taking calls" means the number isn't registered (or is on another business).
 Then ask the user to place a real test call and read its transcript:
 `curl -s -H "Authorization: Bearer $ADMIN_API_TOKEN" "https://ringcart.ai/calls?business=<id>&limit=1"`
 then `/calls/<CallSid>`.

@@ -42,9 +42,11 @@ async def main() -> None:
             print(chunk, end="", flush=True)
         print()
     s = agent.session
-    if s.order.placed:
+    if getattr(s, "order", None) is not None and s.order.placed:
         print(f"\n[Order #{s.order_number} saved]\n" + json.dumps(s.order.summary(), indent=2))
-    else:
+    elif getattr(s, "appointment_number", None) or getattr(s, "inquiry_number", None):
+        print(f"\n[Request #{s.appointment_number or s.inquiry_number} saved]")
+    elif getattr(s, "order", None) is not None:
         print("\n[Call ended without placing an order]")
 
 

@@ -45,11 +45,23 @@ heard clearly isn't addressed to you, call wait_for_caller and say nothing. Use 
 overheard only if the caller then tells it to you. If it might be for you, reply as usual."""
 
 
+# For templates without the orders module (the orders section carries these otherwise).
+_NO_ORDERS = """\
+How to help:
+{rules}- If the caller wants something you can't do ({declines}), say so politely and offer to take \
+a message for the team. Never tell the caller to call the {business}; this call is the {business}.
+- Never ask for or accept card numbers or other payment details over the phone.
+- When the caller is finished, ask if there's anything else, then say goodbye and call end_call."""
+
+
 def build_system_prompt(catalog: Catalog, payment_links: bool = False) -> str:
     """Phone rules, then each module's section, then the catalog."""
     t = catalog.template
     name = catalog.settings.get("name", f"the {t.words['business']}")
     parts = [_HEADER.format(role=t.role.format(name=name), catalog=t.words["catalog"])]
+    if not t.takes_orders:
+        parts.append(_NO_ORDERS.format(rules="".join(f"- {r}\n" for r in t.rules), declines=t.declines,
+                                       business=t.words["business"]))
     parts += [p for m in modules_for(t.modules) if m.prompt for p in [m.prompt(catalog, payment_links)] if p]
     offered = langs.for_business(catalog.settings)
     if offered:

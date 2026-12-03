@@ -1,0 +1,24 @@
+{
+  "template": "front_desk",
+  "settings": {
+    "name": "Example Threading & Henna",
+    "address": "1200 Main St, Austin, TX 78701",
+    "hours": "Tue-Sat 10 am-7 pm, Sun 11 am-5 pm, closed Monday",
+    "about": "Family-run eyebrow threading and henna salon. Walk-ins welcome for threading; henna and bridal services by appointment.",
+    "faq": [
+      {"q": "Do you take walk-ins?", "a": "Yes, for threading. Henna and bridal services are by appointment."},
+      {"q": "How far ahead should I book bridal henna?", "a": "At least two weeks before the wedding; earlier in wedding season."},
+      {"q": "Do you take cards?", "a": "Yes, cards and cash."}
+    ]
+  },
+  "items": [
+    {"id": "eyebrow_threading", "name": "Eyebrow threading", "category": "Threading", "price": 12.0,
+     "description": "About 10 minutes. Walk-ins welcome."},
+    {"id": "full_face_threading", "name": "Full face threading", "category": "Threading", "price": 35.0,
+     "description": "About 30 minutes."},
+    {"id": "henna_hands", "name": "Henna, both hands", "category": "Henna", "price": 40.0,
+     "description": "Simple design, about 45 minutes. By appointment."},
+    {"id": "bridal_henna", "name": "Bridal henna", "category": "Henna",
+     "description": "Price depends on the design. Consultation first, by appointment."}
+  ]
+}

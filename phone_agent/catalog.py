@@ -30,7 +30,7 @@ class CatalogItem:
     id: str
     name: str
     category: str
-    price: float
+    price: float | None  # None: "price on request" (only for templates that don't take orders)
     description: str = ""
     options: dict[str, OptionGroup] = field(default_factory=dict)
     extras: dict[str, float] = field(default_factory=dict)
@@ -102,9 +102,10 @@ class Catalog:
             f"{words['business'].capitalize()}: {r.get('name')}",
             f"Address: {r.get('address') or unset}",
             f"Hours: {r.get('hours') or unset}",
-            f"Order types: {', '.join(r.get('order_types', []))}",
-            f"Typical pickup time: {r.get('pickup_minutes')} minutes",
         ]
+        if self.template.takes_orders:
+            lines += [f"Order types: {', '.join(r.get('order_types', []))}",
+                      f"Typical pickup time: {r.get('pickup_minutes')} minutes"]
         about = str(r.get("about") or "").strip()
         if about:
             lines.append(f"About the {words['business']}: {about}")
@@ -115,8 +116,11 @@ class Catalog:
             lines.extend(f"- Q: {f['q']} A: {f['a']}" for f in faq)
         lines += [
             "",
-            f"{words['catalog'].upper()} (item_id | name | base price | description)",
+            f"{words['catalog'].upper()} (item_id | name | {'base price' if self.template.takes_orders else 'price'}"
+            " | description)",
         ]
+        if not self.items:
+            lines.append(f"(none listed: say the team can tell them about {words['catalog']} and prices)")
         by_cat: dict[str, list[CatalogItem]] = {}
         for item in self.items.values():
             by_cat.setdefault(item.category, []).append(item)
@@ -126,7 +130,8 @@ class Catalog:
                 sold_out = "" if it.available else f" | {words['unavailable'].upper()}: can't be ordered"
                 rules = schedule.describe_rules(it)
                 rules = f" | {rules.upper() if it.in_person_only else rules}" if rules else ""
-                lines.append(f"- {it.id} | {it.name} | ${it.price:.2f} | {it.description}{sold_out}{rules}")
+                price = f"${it.price:.2f}" if it.price is not None else "price on request"
+                lines.append(f"- {it.id} | {it.name} | {price} | {it.description}{sold_out}{rules}")
                 for grp in it.options.values():
                     choices = ", ".join(
                         f"{c}" + (f" (+${d:.2f})" if d else "") for c, d in grp.choices.items()
@@ -158,9 +163,24 @@ def parse_catalog(raw: dict, business_id: int | None = None, slug: str | None = 
         raise CatalogError(f"invalid catalog: {e!r}") from e
 
 
+def _price(it: dict, template) -> float | None:
+    """A service with no price is "price on request", for templates that don't take orders."""
+    price = it.get("price")
+    if price in (None, "", 0) and not template.takes_orders:
+        return None
+    if price in (None, ""):
+        raise CatalogError(f"{it.get('name') or it.get('id')}: price is required")
+    return float(price)
+
+
 def _parse(raw: dict, business_id: int | None, slug: str | None, catalog_id: int | None) -> Catalog:
     if not isinstance(raw.get("settings"), dict) or not raw["settings"].get("name"):
         raise CatalogError("catalog needs a business block with a name")
+    template_id = raw.get("template") or DEFAULT_TEMPLATE
+    try:
+        template = get_template(template_id)
+    except KeyError:
+        raise CatalogError(f"unknown template {template_id!r}")
     items: dict[str, CatalogItem] = {}
     for it in raw["items"]:
         if it["id"] in items:
@@ -173,7 +193,7 @@ def _parse(raw: dict, business_id: int | None, slug: str | None, catalog_id: int
             id=it["id"],
             name=it["name"],
             category=it["category"],
-            price=float(it["price"]),
+            price=_price(it, template),
             description=it.get("description", ""),
             options=options,
             extras=dict(it.get("extras", {})),
@@ -186,13 +206,8 @@ def _parse(raw: dict, business_id: int | None, slug: str | None, catalog_id: int
         problems = schedule.validate_item_rules(it)
         if problems:
             raise CatalogError(problems[0])
-    if not items:
+    if not items and template.takes_orders:  # a front desk can start with no services listed
         raise CatalogError("catalog has no items")
-    template_id = raw.get("template") or DEFAULT_TEMPLATE
-    try:
-        template = get_template(template_id)
-    except KeyError:
-        raise CatalogError(f"unknown template {template_id!r}")
     if template.status != "available":
         raise CatalogError(f"the {template.label} template is coming soon "
                         f"(needs: {', '.join(template.modules)}); it can't be used yet")

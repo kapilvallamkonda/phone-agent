@@ -28,7 +28,7 @@ from fastapi.responses import HTMLResponse
 router = APIRouter()
 
 TERMS_VERSION = "2026-12-02-draft-2"  # Terms of Service + Privacy Policy (stage 1)
-GO_LIVE_VERSION = "2026-12-02-draft-2"  # go-live terms (stage 2)
+GO_LIVE_VERSION = "2026-12-02-draft-3"  # go-live terms (stage 2)
 DRAFT = True
 CONTACT = "legal@ringcart.ai"
 
@@ -47,7 +47,8 @@ GO_LIVE_SUMMARY = [
     "reach your staff.",
     "{{BRAND}} holds the number and assigns it to you while you're a customer. When you leave, "
     "you can ask to move it to another provider within 30 days; after that it may be released.",
-    "Texts to callers are about their order only (payment links, confirmations), never "
+    "Texts to callers are only about their order or appointment request (payment links, "
+    "confirmations), never "
     "marketing. You authorize {{BRAND}} to register your business with phone carriers using "
     "the details below.",
     "Your business and products are allowed under our Acceptable Use Policy. You handle "
@@ -227,7 +228,8 @@ GO_LIVE = "".join([
              "your existing line to the number, your own number stays with your carrier and "
              "you're responsible for turning the forwarding off."),
     _section("5. Texts and your business identity",
-             "Texts to callers are about their order only (payment links, confirmations, payment "
+             "Texts to callers are only about their order or appointment request (payment links, "
+             "appointment confirmations, payment "
              "received), sent when the caller asks for them, and never marketing. Phone carriers "
              "require businesses that send texts to be registered. You authorize {{BRAND}} to "
              "register your business with them using the legal name, address and tax ID you "

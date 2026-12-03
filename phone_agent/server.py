@@ -59,12 +59,12 @@ WORDS_PER_SECOND = 2.5  # rough speaking rate, used to let the goodbye finish be
 # An interrupted reply that is mid tool call (e.g. placing the order) is allowed this long
 # to finish before it is cancelled anyway.
 TOOL_FINISH_SECONDS = 30.0
-NOT_SET_UP_SECONDS = 4.0  # let "this number isn't taking orders" play before hanging up
+NOT_SET_UP_SECONDS = 4.0  # let "this number isn't taking calls" play before hanging up
 # Calls one business can have at once. Past this its callers hear "all our lines are busy",
 # so one busy business can't use up the server or the shared Claude rate limit.
 MAX_CALLS_PER_BUSINESS = int(os.environ.get("MAX_CALLS_PER_BUSINESS", "20"))
 CALL_TOKEN_SECONDS = 600  # a /voice answer's WebSocket URL must be used within this time
-NOT_TAKING_CALLS = "Sorry, this number isn't taking orders right now. Goodbye."
+NOT_TAKING_CALLS = "Sorry, this number isn't taking calls right now. Goodbye."
 LINES_BUSY = "Sorry, all our lines are busy right now. Please call back in a few minutes. Goodbye."
 
 # Voice settings: env var -> <ConversationRelay> attribute. English speech defaults to

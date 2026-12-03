@@ -187,7 +187,7 @@ class Store:
     # edit a step that has shipped; add a new one.
 
     def _migrate(self) -> None:
-        steps = [self._v2_self_serve, self._v3_analytics, self._v4_inquiries]
+        steps = [self._v2_self_serve, self._v3_analytics, self._v4_inquiries, self._v5_appointments]
         with self._lock:
             version = self._conn.execute("PRAGMA user_version").fetchone()[0] or 1
             for number, step in enumerate(steps, start=2):
@@ -195,6 +195,14 @@ class Store:
                     step(self._conn)
                     self._conn.execute(f"PRAGMA user_version = {number}")
                     self._conn.commit()
+
+    @staticmethod
+    def _v5_appointments(c: sqlite3.Connection) -> None:
+        """Appointment requests (modules/appointments.py) live with custom requests."""
+        c.execute("ALTER TABLE inquiries ADD COLUMN kind TEXT NOT NULL DEFAULT 'request'")  # request, appointment
+        c.execute("ALTER TABLE inquiries ADD COLUMN preferred_times TEXT")
+        c.execute("ALTER TABLE inquiries ADD COLUMN ok_to_text INTEGER NOT NULL DEFAULT 0")
+        c.execute("ALTER TABLE inquiries ADD COLUMN confirmed_time TEXT")  # what staff confirmed or offered
 
     @staticmethod
     def _v4_inquiries(c: sqlite3.Connection) -> None:
@@ -830,43 +838,65 @@ class Store:
 
     # ---- inquiries (custom requests) -------------------------------------------------------
 
-    INQUIRY_STATUSES = ("new", "contacted", "closed")
+    INQUIRY_STATUSES = ("new", "contacted", "confirmed", "closed")
 
     def save_inquiry(self, business_id: int, *, call_id: str | None, summary: str, details: str = "",
                      event_date: str | None = None, budget: str | None = None,
-                     customer_name: str | None = None, customer_phone: str | None = None) -> int:
-        """Save a custom request; returns its number within the business."""
+                     customer_name: str | None = None, customer_phone: str | None = None,
+                     kind: str = "request", preferred_times: str | None = None, ok_to_text: bool = False) -> int:
+        """Save a custom request or appointment request; returns its number within the business."""
         with self._lock:
             (number,) = self._conn.execute(
                 "SELECT COALESCE(MAX(number), 0) + 1 FROM inquiries WHERE business_id = ?", (business_id,)
             ).fetchone()
             self._conn.execute(
                 "INSERT INTO inquiries (business_id, number, call_id, created_at, customer_name, customer_phone,"
-                " event_date, summary, details, budget) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                " event_date, summary, details, budget, kind, preferred_times, ok_to_text)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (business_id, number, call_id, time.time(), customer_name, customer_phone, event_date,
-                 summary, details, budget))
+                 summary, details, budget, kind, preferred_times, int(bool(ok_to_text))))
             self._conn.commit()
             return int(number)
 
+    _INQUIRY_KEYS = ("number", "call_id", "created_at", "customer_name", "customer_phone", "event_date", "summary",
+                     "details", "budget", "status", "updated_at", "kind", "preferred_times", "ok_to_text",
+                     "confirmed_time")
+
     def inquiries(self, business_id: int, status: str | None = None, limit: int = 200) -> list[dict]:
-        sql = ("SELECT number, call_id, created_at, customer_name, customer_phone, event_date, summary,"
-               " details, budget, status, updated_at FROM inquiries WHERE business_id = ?")
+        sql = f"SELECT {', '.join(self._INQUIRY_KEYS)} FROM inquiries WHERE business_id = ?"
         args: tuple = (business_id,)
         if status:
             sql += " AND status = ?"
             args += (status,)
         with self._lock:
             rows = self._conn.execute(sql + " ORDER BY number DESC LIMIT ?", args + (limit,)).fetchall()
-        keys = ("number", "call_id", "created_at", "customer_name", "customer_phone", "event_date", "summary",
-                "details", "budget", "status", "updated_at")
-        return [dict(zip(keys, r)) for r in rows]
+        out = [dict(zip(self._INQUIRY_KEYS, r)) for r in rows]
+        for q in out:
+            q["ok_to_text"] = bool(q["ok_to_text"])
+        return out
 
-    def set_inquiry_status(self, business_id: int, number: int, status: str) -> bool:
+    def inquiry(self, business_id: int, number: int) -> dict | None:
+        with self._lock:
+            row = self._conn.execute(f"SELECT {', '.join(self._INQUIRY_KEYS)} FROM inquiries"
+                                     " WHERE business_id = ? AND number = ?", (business_id, number)).fetchone()
+        if row is None:
+            return None
+        q = dict(zip(self._INQUIRY_KEYS, row))
+        q["ok_to_text"] = bool(q["ok_to_text"])
+        return q
+
+    def set_inquiry_status(self, business_id: int, number: int, status: str,
+                           confirmed_time: str | None = None) -> bool:
         if status not in self.INQUIRY_STATUSES:
             raise ValueError(f"status must be one of {', '.join(self.INQUIRY_STATUSES)}")
         with self._lock:
-            cur = self._conn.execute("UPDATE inquiries SET status = ?, updated_at = ? WHERE business_id = ? AND number = ?",
-                                     (status, time.time(), business_id, number))
+            if confirmed_time is None:
+                cur = self._conn.execute("UPDATE inquiries SET status = ?, updated_at = ? WHERE business_id = ?"
+                                         " AND number = ?", (status, time.time(), business_id, number))
+            else:
+                cur = self._conn.execute("UPDATE inquiries SET status = ?, confirmed_time = ?, updated_at = ?"
+                                         " WHERE business_id = ? AND number = ?",
+                                         (status, confirmed_time, time.time(), business_id, number))
             self._conn.commit()
             return cur.rowcount > 0
 

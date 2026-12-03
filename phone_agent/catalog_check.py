@@ -46,14 +46,15 @@ def check_catalog(raw: dict) -> dict:
         return result
 
     r = catalog.settings
+    orders = catalog.template.takes_orders  # tax, pickup and payment only matter for orders
     if len(raw["items"]) > MAX_ITEMS:
         errors.append(f"at most {MAX_ITEMS} items")
-    if isinstance(r.get("tax_rate"), (int, float)) and r["tax_rate"] <= 0:  # missing is an error already
+    if orders and isinstance(r.get("tax_rate"), (int, float)) and r["tax_rate"] <= 0:  # missing is an error already
         blockers.append("Sales tax is 0: every total would leave tax out")
-    if r.get("order_types", ["pickup"]) != ["pickup"]:
+    if orders and r.get("order_types", ["pickup"]) != ["pickup"]:
         errors.append("order_types must be [\"pickup\"] (delivery isn't supported)")
     pay = r.get("payment")
-    if not isinstance(pay, dict) or not isinstance(pay.get("required_before_cooking"), bool):
+    if orders and (not isinstance(pay, dict) or not isinstance(pay.get("required_before_cooking"), bool)):
         blockers.append("\"Wait for payment before cooking\" isn't set")
     for key in ("hours", "address"):
         if not r.get(key) or NOT_SET in str(r.get(key)):
@@ -102,7 +103,9 @@ def check_catalog(raw: dict) -> dict:
             elif len(value) > limit:
                 errors.append(f"{label}: {key} is longer than {limit} characters")
         price = it.get("price")
-        if isinstance(price, bool) or not isinstance(price, (int, float)) or not 0 < price <= MAX_PRICE:
+        if not orders and price in (None, "", 0):
+            pass  # "price on request"
+        elif isinstance(price, bool) or not isinstance(price, (int, float)) or not 0 < price <= MAX_PRICE:
             errors.append(f"{label}: price must be more than $0 and at most ${MAX_PRICE:.0f}")
         if "available" in it and not isinstance(it["available"], bool):
             errors.append(f"{label}: available must be true or false")

@@ -38,7 +38,7 @@ See [docs/DESIGN.md](docs/DESIGN.md) for the full high-level design.
 | `data/businesses/<slug>.json` | One catalog file per business (template, settings and items), e.g. `hyderabad-house.json`, a restaurant with about 210 items. Optional `settings.about` and `settings.faq` (common questions with answers) are added to the prompt; items can carry day and notice rules. Live calls use the copy stored in the database; these files are what you load in. |
 | `.claude/skills/add-business/` | Claude Code skill (`/add-business`) that onboards a business end to end: menu or product photos to a catalog file, checks, Twilio number, registration on Fly, verification. Includes `scripts/check_catalog.py` and the catalog format guide. |
 | `tests/fixtures/catalog.json` | Small fixed catalog the tests use, so they don't depend on real ones. |
-| `phone_agent/modules/` | What a call can do: one module per capability (`orders.py` now; bookings coming soon), each with its tools, rules, prompt section and per-call state. Add a module here. |
+| `phone_agent/modules/` | What a call can do: one module per capability (`orders.py`, `guides.py`, `inquiries.py`, `appointments.py` for appointment requests staff confirm; live bookings coming soon), each with its tools, rules, prompt section and per-call state. Add a module here. |
 | `phone_agent/session.py` | Per-call state and the helpers modules use for tools. |
 | `phone_agent/order.py` | Order state and every business rule (options, extras, quantities, tax). |
 | `phone_agent/tools.py` | Tool schemas for Claude and the dispatcher that runs them. |
@@ -220,6 +220,7 @@ They include a full phone order over the WebSocket.
 | `OPERATOR_EMAILS` | unset | Comma-separated emails of operators: they see every business and approve go-live requests. |
 | `ALLOW_PASSWORD_LOGIN` | unset | Also offer email + password sign-in when Google is configured. |
 | `IMPORT_MODEL` | `claude-opus-5-5` | Model that reads menu photos and PDFs. |
+| `SUGGEST_MODEL` | `claude-haiku-5-5` | Model that suggests a kind of setup from the owner's description of their business. |
 | `MAX_BUSINESSES_PER_ACCOUNT` | `3` | Businesses one account can create. |
 | `FREE_NUMBERS_PER_ACCOUNT` | `1` | Phone numbers bought automatically for one account (in total); more wait for an operator. |
 | `NUMBERS_PER_DAY` | `5` | Phone numbers bought automatically per day across all accounts; more wait for an operator. |
