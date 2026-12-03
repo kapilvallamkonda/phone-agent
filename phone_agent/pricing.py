@@ -48,7 +48,7 @@ FEATURES = [
     "Takes orders and answers questions from your menu",
     "English, Telugu, Hindi, Tamil and Kannada",
     "Payment links by text",
-    "Square and Clover point-of-sale connections",
+    "Square and Clover point-of-sale connections (Toast coming soon)",
     "Call transcripts, orders and insights in your dashboard",
     "Unlimited team members",
 ]
