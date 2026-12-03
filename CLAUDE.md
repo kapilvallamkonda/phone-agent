@@ -29,3 +29,6 @@ Pure refactors, test-only changes and typo fixes don't need a design update.
   integration must never affect another's calls (no shared blocking work, per-business
   limits). Add a test in `tests/test_isolation.py` for new shared resources.
 - New settings go in `.env.example`, the README configuration table, and the design doc.
+- Before changing what the agent says or does (prompts, tools, templates, model or effort), run
+  the phone-call eval (`evals/phone_calls/`, README there) and compare with the baseline; it
+  costs money, so ask the user first. When a real call goes wrong, add it as an eval case.

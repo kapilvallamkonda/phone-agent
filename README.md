@@ -54,6 +54,7 @@ See [docs/DESIGN.md](docs/DESIGN.md) for the full high-level design.
 | `phone_agent/onboarding.py` | Self-serve API: create a business, read a menu from photos, test chat, go live (buys a number), team, orders and calls, POS, operator approvals; usage limits. |
 | `phone_agent/google_auth.py` | Sign in with Google (`/auth/google`). |
 | `phone_agent/pricing.py`, `static/pricing.html` | Published plans and prices, in one place: the public `/pricing` page with its calculator, and the fees sections of the terms. |
+| `evals/phone_calls/` | The phone-call eval: cases, the runner (simulated caller, code checks, Claude judge). |
 | `phone_agent/legal.py` | Terms businesses accept, in two stages (account, then go-live), the acceptance records, and the public pages at `/legal` (draft wording pending legal review). |
 | `phone_agent/catalog_import.py` | Reads menu or price-list photos and PDFs into catalog items (one Claude call with a JSON schema). |
 | `phone_agent/numbers.py` | Buys a Twilio number for a business going live and points it at `/voice`. |
@@ -243,6 +244,20 @@ names and voice IDs are listed in Twilio's ConversationRelay docs.
 
 Server-side refusal fallbacks are on (`fallbacks: "default"`): if a safety classifier
 declines a turn, the API re-runs it on a fallback model so the caller isn't left in silence.
+
+## Evals (test the agent before changing it)
+
+`evals/phone_calls/` holds 33 simulated phone calls run against the real agent and graded by code
+checks plus a Claude judge (design doc section 16h). Run it before changing a prompt, a tool or the
+model, and compare against the baseline:
+
+```bash
+set -a; . ./.env; set +a
+.venv/bin/python evals/phone_calls/run.py --variant baseline --reps 2      # about $7, a few minutes
+.venv/bin/python evals/phone_calls/run.py --variant v1 --model claude-sonnet-5-5
+```
+
+Results land in `.claude/hillclimb/phone-calls/`. See `evals/phone_calls/README.md`.
 
 ## Scaling
 

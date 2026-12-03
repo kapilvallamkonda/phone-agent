@@ -8,3 +8,9 @@ data/*.db
 
 # PostHog setup wizard working files
 .posthog-wizard-cache/
+
+# Eval output (derived; regenerate with evals/phone_calls/run.py)
+.claude/hillclimb/**/traces/
+.claude/hillclimb/**/report.html
+.claude/hillclimb/**/trajectory/
+.claude/hillclimb/**/.harness_approved

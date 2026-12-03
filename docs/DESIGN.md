@@ -1,6 +1,6 @@
 # High-Level Design: Ringcart (Phone Agent) for Businesses
 
-Status: demo, hosted on Fly.io since 2026-11-18; no phone order saved yet. Last updated: 2026-12-02 (front desk template and appointment requests; published pricing and 90-day trial; terms accepted in two stages; AI disclosure in every greeting; live at ringcart.ai; Hindi, Tamil, Kannada; greeting asks the language; side talk; background-noise settings; Indian English voice by default; event & wedding supplies template, guides, custom requests, Shopify).
+Status: demo, hosted on Fly.io since 2026-11-18; no phone order saved yet. Last updated: 2026-12-02 (phone-call eval and guardrails; front desk template and appointment requests; published pricing and 90-day trial; terms accepted in two stages; AI disclosure in every greeting; live at ringcart.ai; Hindi, Tamil, Kannada; greeting asks the language; side talk; background-noise settings; Indian English voice by default; event & wedding supplies template, guides, custom requests, Shopify).
 
 ## 1. Goal
 
@@ -934,6 +934,48 @@ numbers. Not built yet: billing (Stripe subscriptions, minute metering, the tria
 reminders at days 75 and 85, the pause), and forwarding calls to the business when the
 trial's minutes run out.
 
+## 16h. Guardrails and the phone-call eval
+
+**Guardrails** (what keeps the agent safe and correct, by layer):
+
+- *Facts come from code, not the model:* prices, totals, tax, availability, required choices,
+  pickup times and day or notice rules are computed and enforced by the order code; a tool
+  refuses an unknown item, a missing choice or a sold-out item, and the model must correct
+  itself. Orders, requests and appointment requests are saved only after a confirmed read-back
+  (`caller_confirmed`).
+- *What the agent says:* the AI and transcription notice opens every call (16d); it never claims
+  to be human; it answers only from the business info and says it doesn't know otherwise; no
+  card numbers by phone; silent on side talk; prices only when asked or at checkout; a front
+  desk never promises a time.
+- *Security and isolation:* Twilio signatures, a per-call `/ws` token tied to the dialled
+  number, per-business data and limits (section 5), encrypted POS tokens.
+- *Cost and abuse:* daily caps on menu reads, test chats, setup suggestions and numbers; the
+  operator approves numbers past the free one.
+- *Trust:* terms in two stages (16e); only checked, published catalogs go live.
+- *Monitoring:* every real call is reviewed by Claude Haiku (section 17: outcome, friction,
+  agent mistakes, unanswered questions).
+- *Gaps:* no live transfer to a person; prompt-injection resistance is tested by the eval but not
+  exhaustively; transcripts have no retention period yet.
+
+**Phone-call eval** (`evals/phone_calls/`, README there): 33 cases across ordering, questions,
+safety (allergy, "make it free" injection, card numbers, an emergency), languages (Telugu,
+Hindi, misheard Tamil, unsupported Spanish), honesty, side talk, requests, front desk and wedding
+supplies, on real catalogs (Desi Adda, Hyderabad House, the front desk and events starters).
+`run.py` drives the real `PhoneAgent` (same prompt, tools, order code and model settings) against
+a fresh in-memory database per call; the caller's first line is fixed and a simulated caller
+(Sonnet 5.5) plays the rest from a brief. A call passes when every **code check** passes (what
+was saved: order items and quantities, choices, pickup time, requests and appointments, tool
+calls, required or forbidden text, the script of the reply) and every **judge statement** is true
+(Sonnet 5.5 with structured output, given the business info and transcript; not the agent's own
+model). Results go to `.claude/hillclimb/phone-calls/<variant>/` (`results.jsonl`, `traces/`,
+`errors.jsonl`; errors and timeouts are never scored as model failures); the served model is
+asserted per call; runs resume; a harness gate requires a person to re-approve after the runner
+or cases change. Validated: a correct order passes and an empty call fails every check; the judge
+fails an empty, "I don't know" and a wrong answer. Pilot (5 cases): all pass, about $0.10 a call
+(Opus agent with a Sonnet caller and judge), so a full run (33 cases × 2) costs about $7 and takes
+a few minutes. **Run it before any prompt, tool or model change** (e.g. trying Sonnet for calls:
+`--variant v1 --model claude-sonnet-5-5`), and add a case for every real call that goes wrong.
+
 ## 17. Analytics
 
 Three layers (`phone_agent/analytics.py`, `web_analytics.py`):
@@ -1049,6 +1091,8 @@ review's quotes are short phrases. Analytics queries are scoped by `business_id`
   mailbox the pages name; SMS consent asked on the call, "Reply STOP" and A2P 10DLC
   registration (16e now collects the identity it needs); account and caller-data deletion
   and an export; Stripe Connect instead of one Ringcart Stripe account; a 911 prompt rule.
+- Phone-call eval (16h): run the full baseline (33 × 2), then compare Sonnet 5.5 for calls; grow
+  the cases from real calls that go wrong (the call reviews in section 17 list them).
 - Live booking (16g follow-up): connect the calendar businesses already use (Google Calendar,
   Square Appointments, salon software) so the agent books on the call; or build the bookings
   module. Check `business_described` events to see which calendars owners ask for.
@@ -1133,3 +1177,4 @@ review's quotes are short phrases. Analytics queries are scoped by `business_id`
 | 2026-12-02 | Terms accepted in two stages (16e): Terms of Service and Privacy Policy at sign-up (checkbox, recorded; needed to create a business), go-live terms and legal identity per business before a number; `acceptances` table; draft pages at `/legal`. |
 | 2026-12-02 | Published pricing at `/pricing` with a calculator (16f): 90-day free trial, Growth, Busy, Rush; the terms' fees sections use the same numbers (terms versions bumped). |
 | 2026-12-02 | Front desk template (services, maybe unpriced; no orders) and appointment requests staff confirm by text (16g); "Tell us about your business" suggests the setup and records unmet needs; `SUGGEST_MODEL`. |
+| 2026-12-02 | Phone-call eval (`evals/phone_calls/`, 16h): 33 simulated calls on the real agent, graded by code checks and a Sonnet judge; guardrails documented. |
