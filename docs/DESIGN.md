@@ -1,6 +1,6 @@
 # High-Level Design: Ringcart (Phone Agent) for Businesses
 
-Status: demo, hosted on Fly.io since 2026-11-18; no phone order saved yet. Last updated: 2026-11-23 (Hindi, Tamil, Kannada; greeting asks the language; side talk; background-noise settings; Indian English voice by default; event & wedding supplies template, guides, custom requests, Shopify).
+Status: demo, hosted on Fly.io since 2026-11-18; no phone order saved yet. Last updated: 2026-12-02 (live at ringcart.ai; Hindi, Tamil, Kannada; greeting asks the language; side talk; background-noise settings; Indian English voice by default; event & wedding supplies template, guides, custom requests, Shopify).
 
 ## 1. Goal
 
@@ -170,10 +170,11 @@ is how to find out why a call didn't produce an order.
   in `ord` (Chicago) with a 1 GB volume at `/data` for `phone_agent.db`. Always on because a
   cold start would leave a caller in silence; one machine because SQLite lives on one
   volume. Secrets are Fly secrets, never in the image (`.dockerignore` excludes `.env`
-  and local databases). Live at `https://phone-agent-604b.fly.dev` (region
-  `ord`); the Twilio numbers' voice webhooks point there.
+  and local databases). Live at `https://ringcart.ai` (Fly certificates for `ringcart.ai`
+  and `www.ringcart.ai`, DNS at Squarespace; region `ord`); the Twilio numbers' voice
+  webhooks point there. `https://phone-agent-604b.fly.dev` and `www` are aliases.
   Local development still works with uvicorn plus a tunnel.
-- **Moving domains** (planned: `ringcart.ai`): `PUBLIC_BASE_URL` names the main address
+- **Moving domains** (done for `ringcart.ai` on 2026-12-02): `PUBLIC_BASE_URL` names the main address
   and `PUBLIC_BASE_URL_ALIASES` the old ones still answered. Twilio signatures are checked
   against each, and a call's ConversationRelay URL uses the address its webhook came in
   on, so numbers can move one at a time and move back. Browsers on an old address are
@@ -1021,3 +1022,4 @@ review's quotes are short phrases. Analytics queries are scoped by `business_id`
 | 2026-11-23 | Hindi, Tamil and Kannada added alongside Telugu, all four on by default; the greeting asks which language the caller would like instead of "press 2"; unsupported languages get a polite no and the call stays in English; `wait_for_caller` keeps the agent silent on side talk and TV speech. |
 | 2026-11-23 | Prices are said only when the caller asks and in the total at the final read-back, not as each item is added. |
 | 2026-11-24 | Domain move support: `PUBLIC_BASE_URL_ALIASES` keeps old addresses working (Twilio signatures, ConversationRelay on the same address) and redirects browsers to `PUBLIC_BASE_URL`. |
+| 2026-12-02 | Moved to `https://ringcart.ai`: Fly certificates, DNS, `PUBLIC_BASE_URL`, both Twilio numbers; fly.dev and www kept as aliases. |

@@ -17,7 +17,8 @@ sections 12 and 15, `phone_agent/businesses.py` and `phone_agent/templates.py`.
 
 Fixed facts (check `fly.toml` and the memory notes if they look stale):
 
-- Fly app `phone-agent-604b`; voice webhook `https://phone-agent-604b.fly.dev/voice` (POST).
+- Fly app `phone-agent-604b`; voice webhook `https://ringcart.ai/voice` (POST).
+  (`https://phone-agent-604b.fly.dev` still works as an alias.)
 - Twilio account: `TWILIO_ACCOUNT_SID` in `.env` (the Twilio MCP's default account); every
   number is bought in this main account, not a subaccount.
 - Catalog files live in git at `data/businesses/<slug>.json` and ship in the image.
@@ -160,7 +161,7 @@ set -a; . ./.env; set +a
 .venv/bin/python - <<'EOF'
 import os, urllib.parse, urllib.request
 from twilio.request_validator import RequestValidator
-url = "https://phone-agent-604b.fly.dev/voice"
+url = "https://ringcart.ai/voice"
 params = {"CallSid": "CAcheck", "From": "+15550001111", "To": "<+1number>"}
 sig = RequestValidator(os.environ["TWILIO_AUTH_TOKEN"]).compute_signature(url, params)
 req = urllib.request.Request(url, data=urllib.parse.urlencode(params).encode(),
@@ -172,7 +173,7 @@ EOF
 Expect `Thanks for calling <name>` (or their custom greeting) and `/ws?business=<id>`.
 "isn't taking orders" means the number isn't registered (or is on another business).
 Then ask the user to place a real test call and read its transcript:
-`curl -s -H "Authorization: Bearer $ADMIN_API_TOKEN" "https://phone-agent-604b.fly.dev/calls?business=<id>&limit=1"`
+`curl -s -H "Authorization: Bearer $ADMIN_API_TOKEN" "https://ringcart.ai/calls?business=<id>&limit=1"`
 then `/calls/<CallSid>`.
 
 ## 8. Hand off
@@ -190,7 +191,7 @@ Tell the user, briefly:
   and change settings at `/manage`; changes go live when they publish.
 - Everything still a placeholder or missing (from step 3), to confirm with the business;
   staff can fix these themselves in `/manage`.
-- Dashboard: `https://phone-agent-604b.fly.dev/dashboard`, business picker at the top.
+- Dashboard: `https://ringcart.ai/dashboard`, business picker at the top.
   Its token sees every business, so don't share it with business staff.
 - Payment links: still sent from the shared `TWILIO_SMS_FROM` number (per-business
   texting is phase 3).
