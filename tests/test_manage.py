@@ -9,7 +9,7 @@ from phone_agent.accounts import Accounts, LoginLimiter, hash_password, verify_p
 from phone_agent.catalog import parse_catalog
 from phone_agent.catalog_check import check_catalog
 from phone_agent.order import Order, OrderError
-from phone_agent.prompts import build_greeting
+from phone_agent.prompts import build_greeting, build_system_prompt
 
 from .conftest import BELLA_PHONE, FIXTURE_CATALOG, seed_business
 from .fakes import FakeClient
@@ -245,7 +245,23 @@ def test_catalog_checks_on_the_real_catalog_have_no_errors():
 def test_greeting_default_and_custom():
     catalog = parse_catalog(fixture_catalog())
     assert build_greeting(catalog).startswith("Thanks for calling Bella Cucina")
-    assert build_greeting(parse_catalog(fixture_catalog(greeting="  Hello there!  "))) == "Hello there!"
+    assert build_greeting(parse_catalog(fixture_catalog(greeting="  Hello there!  "))) == (
+        "Hello there! I'm an AI assistant, and this call is transcribed.")
+
+
+def test_every_greeting_says_it_is_ai_and_transcribed():
+    """Callers are told up front (Anthropic usage policy; consent to transcription), and a
+    business's own greeting can't drop it. Placed before the closing question; not doubled."""
+    custom = lambda g: build_greeting(parse_catalog(fixture_catalog(greeting=g)))
+    assert custom("Ciao! Bella Cucina here. What would you like?") == (
+        "Ciao! Bella Cucina here. I'm an AI assistant, and this call is transcribed. What would you like?")
+    own = "Hi, Bella Cucina's AI assistant here, and calls are transcribed. What would you like?"
+    assert custom(own) == own
+    for cat in [fixture_catalog(), fixture_catalog(greeting="Hello!"), fixture_catalog(languages=["te-IN"])]:
+        assert "I'm an AI assistant, and this call is transcribed." in build_greeting(parse_catalog(cat))
+    prompt = build_system_prompt(parse_catalog(fixture_catalog(languages=["te-IN"])))
+    assert "Never claim or imply that you're human" in prompt
+    assert "you're an AI assistant and the call is transcribed" in prompt
 
 
 def test_accounts_cli(app, monkeypatch, capsys):

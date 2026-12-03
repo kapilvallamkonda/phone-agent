@@ -1,6 +1,6 @@
 # High-Level Design: Ringcart (Phone Agent) for Businesses
 
-Status: demo, hosted on Fly.io since 2026-11-18; no phone order saved yet. Last updated: 2026-12-02 (live at ringcart.ai; Hindi, Tamil, Kannada; greeting asks the language; side talk; background-noise settings; Indian English voice by default; event & wedding supplies template, guides, custom requests, Shopify).
+Status: demo, hosted on Fly.io since 2026-11-18; no phone order saved yet. Last updated: 2026-12-02 (AI disclosure in every greeting; live at ringcart.ai; Hindi, Tamil, Kannada; greeting asks the language; side talk; background-noise settings; Indian English voice by default; event & wedding supplies template, guides, custom requests, Shopify).
 
 ## 1. Goal
 
@@ -839,6 +839,22 @@ conversation. When unsure, it replies as usual. With the background-noise settin
 (`welcomeGreetingInterruptible=dtmf`, low `interruptSensitivity`) this keeps noise from
 taking over a call.
 
+## 16d. AI and transcription disclosure
+
+Every greeting says "I'm an AI assistant, and this call is transcribed." (`AI_DISCLOSURE` in
+`prompts.py`), placed before the greeting's closing question, or at the end if it has none.
+A business's own greeting gets it too and can't remove it; one that already says both (AI
+and transcribed) isn't given it twice. The prompt tells the agent it's an AI assistant,
+to say so plainly when asked, and never to claim to be human; after switching to another
+language, its first reply repeats the notice briefly in that language.
+
+Why: Anthropic's usage policy (effective 2026-11-12) requires consumer-facing agents to
+tell users they're talking to AI at the start of each session; Twilio's AI terms require
+consent before real-time transcription; and Maine, Utah and California bot laws and the
+all-party-consent recording states (California's CIPA suits against AI ordering vendors)
+make an up-front notice the cheapest protection. Legal research on the Terms of Service
+(clickwrap at sign-up, DPA, SMS opt-out, retention, Stripe Connect) is in "Open issues".
+
 ## 17. Analytics
 
 Three layers (`phone_agent/analytics.py`, `web_analytics.py`):
@@ -949,6 +965,11 @@ review's quotes are short phrases. Analytics queries are scoped by `business_id`
   machine; Postgres needs a per-business counter or a unique constraint with retry.
 - Transcripts are kept forever and include names and phone numbers; add a retention
   period (delete after N days) before real customers call.
+- Legal groundwork before businesses sign up (research 2026-12-02, needs a lawyer):
+  Terms of Service, DPA, sub-processor list, AUP, privacy policy and SMS terms; a clickwrap
+  checkbox at sign-up with acceptance records (today's "signing in creates your account"
+  is sign-in-wrap); SMS consent asked on the call, "Reply STOP" and A2P 10DLC; account and
+  caller-data deletion; Stripe Connect instead of one Ringcart Stripe account; a 911 rule.
 - The first live order that wasn't saved (call `CA277d47…`, before transcripts) is still
   unexplained; the next failed call will have a transcript to check.
 - Multi-business support (section 12): finish phase 1 with Postgres, then the
@@ -1023,3 +1044,4 @@ review's quotes are short phrases. Analytics queries are scoped by `business_id`
 | 2026-11-23 | Prices are said only when the caller asks and in the total at the final read-back, not as each item is added. |
 | 2026-11-24 | Domain move support: `PUBLIC_BASE_URL_ALIASES` keeps old addresses working (Twilio signatures, ConversationRelay on the same address) and redirects browsers to `PUBLIC_BASE_URL`. |
 | 2026-12-02 | Moved to `https://ringcart.ai`: Fly certificates, DNS, `PUBLIC_BASE_URL`, both Twilio numbers; fly.dev and www kept as aliases. |
+| 2026-12-02 | Greeting always says the agent is AI and the call is transcribed (16d); business greetings can't remove it; agent admits being AI when asked. |

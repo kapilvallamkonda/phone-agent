@@ -37,7 +37,8 @@ def test_retail_wording_reaches_the_agent():
     assert "a shop. You take orders for pickup." in prompt
     assert "CATALOG (item_id" in prompt and "MENU (" not in prompt
     assert "Never tell the caller to call the shop" in prompt and "restaurant" not in prompt
-    assert build_greeting(menu) == "Thanks for calling Example Flowers & Gifts! How can I help you today?"
+    assert build_greeting(menu) == ("Thanks for calling Example Flowers & Gifts! I'm an AI assistant, and this call is transcribed. "
+                                   "How can I help you today?")
     pay_first = parse_catalog({**starter("retail"), "settings": {
         **starter("retail")["settings"], "payment": {"required_before_cooking": True}}})
     assert "starts preparing the order only after the link is paid" in build_system_prompt(pay_first, True)

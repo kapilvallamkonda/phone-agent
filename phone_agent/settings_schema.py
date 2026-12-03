@@ -37,7 +37,8 @@ SETTINGS: list[dict] = [
      "max_length": 80, "help": "Said in the greeting and in texts to customers."},
     {"path": "greeting", "group": "Basics", "type": "text", "label": "Greeting", "max_length": 300,
      "help": "The first thing callers hear. Leave blank for: \"Thanks for calling <name>! "
-             "What can I get started for you today?\""},
+             "What can I get started for you today?\" \"I'm an AI assistant, and this call is "
+             "transcribed.\" is always added, before its closing question."},
     {"path": "address", "group": "Basics", "type": "text", "label": "Address", "max_length": 200,
      "help": "Read to callers who ask where to pick up."},
     {"path": "hours", "group": "Basics", "type": "textarea", "label": "Opening hours", "max_length": 400,
@@ -100,7 +101,9 @@ def settings_for(template=None) -> list[dict]:
     for f in fields:
         if f["path"] == "greeting":  # show this template's default greeting
             f["help"] = ("The first thing callers hear. Leave blank for: "
-                         f"\"{template.greeting.format(name='<name>')}\"")
+                         f"\"{template.greeting.format(name='<name>')}\" "
+                         "\"I'm an AI assistant, and this call is transcribed.\" is always "
+                         "added, before its closing question.")
     return _with_options(fields + [dict(f) for f in template.extra_settings])
 
 

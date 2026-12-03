@@ -46,9 +46,10 @@ def test_setting_accepts_only_offered_languages():
 def test_greeting_prompt_and_tools_follow_the_setting():
     plain = parse_catalog(json.loads(FIXTURE_CATALOG.read_text()))
     telugu = parse_catalog(telugu_catalog())
-    assert build_greeting(plain) == "Thanks for calling Bella Cucina! What can I get started for you today?"
+    assert build_greeting(plain) == ("Thanks for calling Bella Cucina! I'm an AI assistant, and this call is transcribed. "
+                                    "What can I get started for you today?")
     # Asked as a question in place of the opening question, which the agent asks after.
-    assert build_greeting(telugu) == ("Thanks for calling Bella Cucina! "
+    assert build_greeting(telugu) == ("Thanks for calling Bella Cucina! I'm an AI assistant, and this call is transcribed. "
                                       "Would you like to continue in English, or in Telugu?")
     assert "What can I get started for you today?" in build_system_prompt(telugu)
     assert "don't speak it yet" in build_system_prompt(telugu)
