@@ -53,6 +53,7 @@ See [docs/DESIGN.md](docs/DESIGN.md) for the full high-level design.
 | `data/templates/<id>.json` | Starter catalogs for each template. |
 | `phone_agent/onboarding.py` | Self-serve API: create a business, read a menu from photos, test chat, go live (buys a number), team, orders and calls, POS, operator approvals; usage limits. |
 | `phone_agent/google_auth.py` | Sign in with Google (`/auth/google`). |
+| `phone_agent/pricing.py`, `static/pricing.html` | Published plans and prices, in one place: the public `/pricing` page with its calculator, and the fees sections of the terms. |
 | `phone_agent/legal.py` | Terms businesses accept, in two stages (account, then go-live), the acceptance records, and the public pages at `/legal` (draft wording pending legal review). |
 | `phone_agent/catalog_import.py` | Reads menu or price-list photos and PDFs into catalog items (one Claude call with a JSON schema). |
 | `phone_agent/numbers.py` | Buys a Twilio number for a business going live and points it at `/voice`. |

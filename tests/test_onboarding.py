@@ -231,6 +231,37 @@ def test_config_and_landing(app, monkeypatch):
     assert c.get("/api/manage/config").json()["google"] is True
     landing = c.get("/")
     assert landing.status_code == 200 and "Get started with Google" in landing.text
+    assert 'href="/pricing"' in landing.text and "Free for 90 days" in landing.text
+
+
+def test_pricing_page_publishes_every_plan_and_the_trial(app):
+    """Open pricing (pricing.py): every plan's price, minutes and extra rate are on the page,
+    the calculator's data matches, and the terms quote the same numbers."""
+    from phone_agent import pricing
+
+    c, *_ = app
+    r = c.get("/pricing")
+    assert r.status_code == 200 and "<!--" not in r.text.split("<body>")[1].split("<script")[0]
+    assert "Free for" in r.text or "free for" in r.text
+    for plan in pricing.PLANS:
+        assert f"${plan.price:,}" in r.text and f"{plan.minutes:,}</b> minutes included" in r.text
+        assert f"${plan.extra:.2f}" in r.text
+    data = json.loads(r.text.split('id="pricing-data">')[1].split("</script>")[0])
+    assert [p["price"] for p in data["plans"]] == [p.price for p in pricing.PLANS]
+    assert data["trial_days"] == pricing.TRIAL_DAYS == 90
+    for doc in ("terms", "go-live"):
+        assert "$1,999 a month with 5,000 minutes" in c.get(f"/legal/{doc}").text
+
+
+def test_calculator_picks_the_cheapest_plan():
+    from phone_agent import pricing
+
+    assert pricing.billed_minutes(10, 1.5) == 600  # each call rounded up to 2 minutes
+    assert pricing.recommend(300).id == "growth"
+    assert pricing.recommend(4000).id == "busy"
+    assert pricing.recommend(7500).id == "rush"
+    rush = next(p for p in pricing.PLANS if p.id == "rush")
+    assert pricing.monthly_cost(rush, 7500) == 1999 + 2500 * 0.36
 
 
 # ---- creating a business ------------------------------------------------------------------------

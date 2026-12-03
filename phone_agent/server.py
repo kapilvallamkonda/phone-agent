@@ -38,6 +38,8 @@ from . import analytics, brand, languages, web_analytics
 from .agent import PhoneAgent
 from .google_auth import router as google_router
 from .legal import router as legal_router
+from . import pricing
+from .pricing import router as pricing_router
 from .manage import router as manage_router
 from .numbers import TwilioNumbers
 from .onboarding import router as onboarding_router
@@ -177,6 +179,7 @@ app.include_router(manage_router)  # /manage: business staff edit catalogs and s
 app.include_router(onboarding_router)  # self-serve: create a business, read a menu, go live, team ...
 app.include_router(google_router)  # /auth/google: sign in with Google
 app.include_router(legal_router)  # /legal: terms businesses accept (two stages)
+app.include_router(pricing_router)  # /pricing: published plans and the calculator
 
 
 ICONS = Path(__file__).parent / "static" / "icons"
@@ -217,7 +220,7 @@ async def web_manifest() -> Response:
 async def landing(request: Request) -> HTMLResponse:
     from .manage import page_headers
 
-    resp = HTMLResponse(brand.page("landing.html", MAX_CALLS=MAX_CALLS_PER_BUSINESS), headers=page_headers())
+    resp = HTMLResponse(brand.page("landing.html", MAX_CALLS=MAX_CALLS_PER_BUSINESS, TRIAL_DAYS=pricing.TRIAL_DAYS), headers=page_headers())
     # A random first-party id so the setup funnel counts visitors, not page loads. No personal data.
     visitor = request.cookies.get("rc_v") or secrets.token_urlsafe(12)
     if "rc_v" not in request.cookies:

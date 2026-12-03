@@ -1,6 +1,6 @@
 # High-Level Design: Ringcart (Phone Agent) for Businesses
 
-Status: demo, hosted on Fly.io since 2026-11-18; no phone order saved yet. Last updated: 2026-12-02 (terms accepted in two stages; AI disclosure in every greeting; live at ringcart.ai; Hindi, Tamil, Kannada; greeting asks the language; side talk; background-noise settings; Indian English voice by default; event & wedding supplies template, guides, custom requests, Shopify).
+Status: demo, hosted on Fly.io since 2026-11-18; no phone order saved yet. Last updated: 2026-12-02 (published pricing and 90-day trial; terms accepted in two stages; AI disclosure in every greeting; live at ringcart.ai; Hindi, Tamil, Kannada; greeting asks the language; side talk; background-noise settings; Indian English voice by default; event & wedding supplies template, guides, custom requests, Shopify).
 
 ## 1. Goal
 
@@ -878,6 +878,28 @@ Every acceptance is a new, never-updated row in `acceptances`: user, business (s
 document, version, time, IP, browser, and the identity given (stage 2). Bumping a version
 asks everyone again. Public pages: `/legal/terms`, `/legal/privacy`, `/legal/go-live`.
 
+## 16f. Pricing (published)
+
+Open pricing (`pricing.py`, public page `/pricing` with a calculator; the home page links
+it). Every plan has every feature, prices and extra-minute rates are published all the way
+up (no "contact sales"), month to month, no setup fee, cancel anytime:
+
+| Plan | Per month | Included minutes | Extra minute |
+|---|---|---|---|
+| Free trial | $0 for 90 days | 500 a month | none (upgrade) |
+| Growth | $149 | 500 | $0.42 |
+| Busy | $399 | 1,000 | $0.40 |
+| Rush | $1,999 | 5,000 | $0.36 |
+
+Minutes are counted per call, rounded up to the whole minute (as Twilio bills us). The
+trial needs no card; when it ends the line pauses until a plan is chosen, nothing is
+charged automatically. Prices were set about 20–30% below a competitor's published rates;
+our cost is about $0.11–0.16 a minute (Twilio about $0.08, Claude the rest), so gross margin
+at full use is about 60–70%. The terms' fees sections (16e) are generated from the same
+numbers. Not built yet: billing (Stripe subscriptions, minute metering, the trial clock,
+reminders at days 75 and 85, the pause), and forwarding calls to the business when the
+trial's minutes run out.
+
 ## 17. Analytics
 
 Three layers (`phone_agent/analytics.py`, `web_analytics.py`):
@@ -993,6 +1015,9 @@ review's quotes are short phrases. Analytics queries are scoped by `business_id`
   mailbox the pages name; SMS consent asked on the call, "Reply STOP" and A2P 10DLC
   registration (16e now collects the identity it needs); account and caller-data deletion
   and an export; Stripe Connect instead of one Ringcart Stripe account; a 911 prompt rule.
+- Billing for the published plans (16f): Stripe subscriptions, per-call minute metering,
+  the 90-day trial clock with reminders and the pause, usage on the dashboard, and
+  forwarding to the business's phone when trial minutes run out.
 - The first live order that wasn't saved (call `CA277d47…`, before transcripts) is still
   unexplained; the next failed call will have a transcript to check.
 - Multi-business support (section 12): finish phase 1 with Postgres, then the
@@ -1069,3 +1094,4 @@ review's quotes are short phrases. Analytics queries are scoped by `business_id`
 | 2026-12-02 | Moved to `https://ringcart.ai`: Fly certificates, DNS, `PUBLIC_BASE_URL`, both Twilio numbers; fly.dev and www kept as aliases. |
 | 2026-12-02 | Greeting always says the agent is AI and the call is transcribed (16d); business greetings can't remove it; agent admits being AI when asked. |
 | 2026-12-02 | Terms accepted in two stages (16e): Terms of Service and Privacy Policy at sign-up (checkbox, recorded; needed to create a business), go-live terms and legal identity per business before a number; `acceptances` table; draft pages at `/legal`. |
+| 2026-12-02 | Published pricing at `/pricing` with a calculator (16f): 90-day free trial, Growth, Busy, Rush; the terms' fees sections use the same numbers (terms versions bumped). |

@@ -20,15 +20,15 @@ from __future__ import annotations
 
 import html
 
-from . import brand
+from . import brand, pricing
 
 from fastapi import APIRouter
 from fastapi.responses import HTMLResponse
 
 router = APIRouter()
 
-TERMS_VERSION = "2026-12-02-draft"  # Terms of Service + Privacy Policy (stage 1)
-GO_LIVE_VERSION = "2026-12-02-draft"  # go-live terms (stage 2)
+TERMS_VERSION = "2026-12-02-draft-2"  # Terms of Service + Privacy Policy (stage 1)
+GO_LIVE_VERSION = "2026-12-02-draft-2"  # go-live terms (stage 2)
 DRAFT = True
 CONTACT = "legal@ringcart.ai"
 
@@ -52,8 +52,9 @@ GO_LIVE_SUMMARY = [
     "the details below.",
     "Your business and products are allowed under our Acceptable Use Policy. You handle "
     "age-restricted items, sales tax, permits and refunds; you are the seller, not {{BRAND}}.",
-    "Fees are as shown in your plan: a monthly price plus per-minute usage, renewing monthly "
-    "until you cancel.",
+    f"The first {pricing.TRIAL_DAYS} days are free ({pricing.TRIAL_MINUTES} minutes a month). After "
+    "that your line pauses until you choose a plan; nothing is charged automatically. Plans are "
+    "a monthly price with minutes included and published extra-minute rates (see /pricing).",
 ]
 
 
@@ -135,12 +136,10 @@ TERMS = "".join([
     _section("8. Not for emergencies",
              "The service can't connect anyone to 911 or other emergency services and must not "
              "be presented as a way to reach help in an emergency."),
-    _section("9. Fees",
-             "Fees are as shown in your plan: a monthly price plus per-minute usage, measured "
-             "from when a call connects to when it ends. Plans renew monthly until you cancel, "
-             "which you can do at any time in your account; cancellation takes effect at the end "
-             "of the month. We'll give you 30 days' notice of price changes. Free pilots are "
-             "free until we tell you otherwise, with 30 days' notice."),
+    _section("9. Fees", pricing.fees_text(),
+             "Upgrades take effect straight away; downgrades and cancellations at the end of the "
+             "month, which you can do at any time in your account. We'll give you 30 days' notice "
+             "of price changes. Carrier registration fees for texting are passed on at cost."),
     _section("10. Ending the agreement",
              "You can stop at any time. We can end the agreement with 30 days' notice, or at "
              "once if you seriously break it. When it ends, you have 30 days to export your "
@@ -238,10 +237,8 @@ GO_LIVE = "".join([
              "Terms of Service. You handle age-restricted items (such as alcohol and tobacco, "
              "including ID checks at pickup), sales tax, permits, food safety and refunds. You "
              "are the seller; {{BRAND}} isn't a party to your sales."),
-    _section("7. Fees",
-             "Your plan's monthly price and per-minute usage apply from the day the line goes "
-             "live, plus any carrier or registration fees we pass on at cost. Your plan renews "
-             "monthly until you cancel."),
+    _section("7. Fees", pricing.fees_text(),
+             "Carrier or registration fees for texting are passed on at cost."),
 ])
 
 DOCS = {
